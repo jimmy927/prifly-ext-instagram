@@ -26,7 +26,9 @@ export const count = z
   .transform((value) => (Number.isFinite(value) ? value : 0));
 
 /** A list whose bad items are dropped one by one. */
-export function tolerantList<T>(item: z.ZodType<T>) {
+type Parses<T> = { safeParse(data: unknown): { success: true; data: T } | { success: false } };
+
+export function tolerantList<T>(item: Parses<T>) {
   return z
     .array(z.unknown())
     .catch([])
@@ -39,7 +41,7 @@ export function tolerantList<T>(item: z.ZodType<T>) {
 }
 
 /** A value that may be absent or odd: then undefined. */
-export function maybe<T>(schema: z.ZodType<T>) {
+export function maybe<S extends z.ZodTypeAny>(schema: S) {
   return schema.nullish().catch(undefined);
 }
 
@@ -141,7 +143,7 @@ export function dig(value: unknown, ...path: string[]): unknown {
 }
 
 /** A conversation row as `state.json` keeps it. */
-export const ThreadRowShape: z.ZodType<ThreadRow> = z.object({
+export const ThreadRowShape = z.object({
   id: z.string().min(1),
   name: str,
   userIds: z.array(z.string()).catch([]),
