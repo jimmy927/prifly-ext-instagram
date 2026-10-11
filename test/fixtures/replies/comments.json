@@ -1,0 +1,28 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/v1/media/3400000000000009999/comments/",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "status": "ok",
+    "has_more_comments": false,
+    "comments": [
+      {
+        "pk": "17900000000000001",
+        "text": "Does this work on iPhone?",
+        "created_at": 1791100000,
+        "comment_like_count": 3,
+        "child_comment_count": 2,
+        "user": { "pk": "2002", "username": "ada.codes" }
+      },
+      {
+        "pk": "17900000000000002",
+        "text": "Looks great",
+        "created_at": 1791200000,
+        "comment_like_count": 0,
+        "child_comment_count": 0,
+        "user": { "pk": "3003", "username": "grace_h" }
+      },
+      { "unexpected": "shape" }
+    ]
+  }
+}

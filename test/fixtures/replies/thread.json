@@ -1,0 +1,122 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "data": {
+      "get_slide_thread_nullable": {
+        "id": "thread-node-1",
+        "as_ig_direct_thread": {
+          "id": "thread-node-1",
+          "thread_fbid": "340282366841710300949128000000001",
+          "thread_subtype": "IG_ONLY_ONE_TO_ONE",
+          "is_group": false,
+          "viewer": {
+            "id": "1001",
+            "username": "jimmy_dev",
+            "full_name": "Jimmy Dev",
+            "interop_messaging_user_fbid": "17841400000000001"
+          },
+          "users": [
+            {
+              "id": "1001",
+              "username": "jimmy_dev",
+              "interop_messaging_user_fbid": "17841400000000001"
+            },
+            {
+              "id": "2002",
+              "username": "ada.codes",
+              "full_name": "Ada Lovelace",
+              "interop_messaging_user_fbid": "17841400000000002"
+            }
+          ],
+          "slide_read_receipts": [
+            { "participant_fbid": "17841400000000001", "watermark_timestamp_ms": "1791710000000" }
+          ],
+          "slide_messages": {
+            "page_info": { "has_previous_page": true, "start_cursor": "older-cursor-1" },
+            "edges": [
+              {
+                "node": {
+                  "message_id": "mid.ada.3",
+                  "sender_fbid": "17841400000000002",
+                  "timestamp_ms": "1791720000000",
+                  "content": {
+                    "__typename": "SlideMessageXMAContent",
+                    "xma_text_body": "Can you look at the booking page?",
+                    "xma": {
+                      "target_id": "3400000000000009999",
+                      "target_url": "https://www.instagram.com/p/CxYz123AbcD/",
+                      "title_text": "jimmy_dev",
+                      "caption_body_text": "Booking page v2 preview",
+                      "preview_image": {
+                        "url": "https://scontent.cdninstagram.com/v/t51/shared-preview.jpg"
+                      }
+                    }
+                  },
+                  "text_body": "Can you look at the booking page?",
+                  "sender": { "name": "ada.codes", "igid": "2002" }
+                }
+              },
+              {
+                "node": {
+                  "message_id": "mid.jimmy.2",
+                  "sender_fbid": "17841400000000001",
+                  "timestamp_ms": "1791719000000",
+                  "text_body": "Sure, send me a screenshot",
+                  "content": {
+                    "__typename": "SlideMessageText",
+                    "text_body": "Sure, send me a screenshot"
+                  },
+                  "sender": { "name": "jimmy_dev", "igid": "1001" }
+                }
+              },
+              {
+                "node": {
+                  "message_id": "mid.ada.1b",
+                  "sender_fbid": "17841400000000002",
+                  "timestamp_ms": "1791718000000",
+                  "content": {
+                    "__typename": "SlideMessageImageContent",
+                    "attachments": [
+                      {
+                        "attachment_cdn_url": "https://scontent.cdninstagram.com/v/t51/screenshot-1.jpg",
+                        "preview_cdn_url": "https://scontent.cdninstagram.com/v/t51/screenshot-1-small.jpg"
+                      }
+                    ]
+                  },
+                  "sender": { "name": "ada.codes", "igid": "2002" }
+                }
+              },
+              {
+                "node": {
+                  "message_id": "mid.ada.1a",
+                  "sender_fbid": "17841400000000002",
+                  "timestamp_ms": "1791717000000",
+                  "text_body": "Hi! The booking page is broken on mobile.",
+                  "content": {
+                    "__typename": "SlideMessageText",
+                    "text_body": "Hi! The booking page is broken on mobile."
+                  },
+                  "sender": { "name": "ada.codes", "igid": "2002" }
+                }
+              },
+              {
+                "node": {
+                  "message_id": "mid.admin.1",
+                  "sender_fbid": "17841400000000002",
+                  "timestamp_ms": "1791716000000",
+                  "content": {
+                    "__typename": "SlideMessageAdminText",
+                    "text_fragments": [{ "plaintext": "Ada liked a message" }]
+                  }
+                }
+              },
+              { "node": { "unexpected": "shape" } }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

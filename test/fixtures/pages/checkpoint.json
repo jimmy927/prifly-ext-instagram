@@ -1,0 +1,12 @@
+{
+  "probe": { "version": "2026-10-a", "state": "checkpoint", "username": "", "userId": "1001" },
+  "tokens": {
+    "version": "2026-10-a",
+    "fb_dtsg": "NAcTestDtsgToken",
+    "lsd": "AVqTestLsd",
+    "jazoest": "25011",
+    "csrf": "csrf-from-page",
+    "userId": "1001",
+    "docIds": {}
+  }
+}

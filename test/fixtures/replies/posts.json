@@ -1,0 +1,63 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/v1/feed/user/1001/",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "status": "ok",
+    "more_available": true,
+    "next_max_id": "post-cursor-2",
+    "items": [
+      {
+        "pk": "3400000000000009999",
+        "id": "3400000000000009999_1001",
+        "code": "CxYz123AbcD",
+        "taken_at": 1791000000,
+        "media_type": 1,
+        "caption": { "text": "Booking page v2 preview" },
+        "like_count": 42,
+        "comment_count": 2,
+        "image_versions2": {
+          "candidates": [
+            { "url": "https://scontent.cdninstagram.com/v/t51/media-full.jpg", "width": 1080 }
+          ]
+        },
+        "user": { "pk": "1001", "username": "jimmy_dev" }
+      },
+      {
+        "pk": "3400000000000008888",
+        "code": "CxYz456EfgH",
+        "taken_at": 1790000000,
+        "media_type": 8,
+        "caption": null,
+        "like_count": 7,
+        "comment_count": 0,
+        "carousel_media": [
+          {
+            "image_versions2": {
+              "candidates": [{ "url": "https://scontent.cdninstagram.com/v/t51/c1.jpg" }]
+            }
+          },
+          {
+            "image_versions2": {
+              "candidates": [{ "url": "https://scontent.cdninstagram.com/v/t51/c2.jpg" }]
+            }
+          }
+        ],
+        "user": { "pk": "1001", "username": "jimmy_dev" }
+      },
+      {
+        "pk": "3400000000000007777",
+        "code": "CxYz789IjkL",
+        "taken_at": 1789000000,
+        "media_type": 2,
+        "caption": { "text": "Short demo" },
+        "like_count": 11,
+        "comment_count": 1,
+        "image_versions2": {
+          "candidates": [{ "url": "https://scontent.cdninstagram.com/v/t51/v1.jpg" }]
+        }
+      },
+      { "weird": true }
+    ]
+  }
+}

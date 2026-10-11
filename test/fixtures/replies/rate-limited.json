@@ -1,0 +1,6 @@
+{
+  "status": 429,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "application/json" },
+  "body": { "message": "Please wait a few minutes before you try again.", "status": "fail" }
+}

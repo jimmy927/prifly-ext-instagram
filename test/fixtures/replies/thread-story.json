@@ -1,0 +1,60 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "data": {
+      "get_slide_thread_nullable": {
+        "id": "thread-node-3",
+        "as_ig_direct_thread": {
+          "thread_fbid": "340282366841710300949128000000003",
+          "thread_subtype": "IG_ONLY_ONE_TO_ONE",
+          "viewer": {
+            "id": "1001",
+            "username": "jimmy_dev",
+            "interop_messaging_user_fbid": "17841400000000001"
+          },
+          "users": [
+            {
+              "id": "1001",
+              "username": "jimmy_dev",
+              "interop_messaging_user_fbid": "17841400000000001"
+            },
+            {
+              "id": "3003",
+              "username": "grace_h",
+              "full_name": "Grace Hopper",
+              "interop_messaging_user_fbid": "17841400000000003"
+            }
+          ],
+          "slide_messages": {
+            "page_info": { "has_previous_page": false },
+            "edges": [
+              {
+                "node": {
+                  "message_id": "mid.grace.1",
+                  "sender_fbid": "17841400000000003",
+                  "timestamp_ms": "1791700000000",
+                  "text_body": "Love this one!",
+                  "content": {
+                    "__typename": "SlideMessageXMAContent",
+                    "xma_text_body": "Love this one!",
+                    "xma": {
+                      "target_url": "https://www.instagram.com/stories/jimmy_dev/3400000000000001234/",
+                      "header_title_text": "Replied to your story",
+                      "caption_body_text": "Sunset over the harbour",
+                      "preview_image": {
+                        "url": "https://scontent.cdninstagram.com/v/t51/story-preview.jpg"
+                      }
+                    }
+                  },
+                  "sender": { "name": "grace_h", "igid": "3003" }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

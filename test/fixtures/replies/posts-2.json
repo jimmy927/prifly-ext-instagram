@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/v1/feed/user/1001/",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "status": "ok",
+    "more_available": false,
+    "items": [
+      {
+        "pk": "3400000000000006666",
+        "code": "CxYz000MnoP",
+        "taken_at": 1788000000,
+        "media_type": 1,
+        "caption": { "text": "An older post" },
+        "like_count": 3,
+        "comment_count": 0,
+        "image_versions2": {
+          "candidates": [{ "url": "https://scontent.cdninstagram.com/v/t51/old.jpg" }]
+        }
+      }
+    ]
+  }
+}

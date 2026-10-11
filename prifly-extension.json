@@ -1,33 +1,43 @@
 {
-  "id": "template",
-  "name": "Template",
-  "description": "A minimal prifly extension to start a plugin from: one MCP tool, one launch board, one panel.",
+  "id": "instagram",
+  "name": "Instagram",
+  "description": "Your own Instagram DMs in prifly: pick a DM to start a session from it, with the thread, its pictures and the post it is about, and let sessions read your DMs, posts and comments and draft replies you approve. Read through your own signed-in browser and the prifly Helper, with the requests instagram.com's web client sends, never through Meta's API.",
   "version": "0.1.0",
   "main": "index.ts",
-  "connections": [
+  "prompt": "prompt.md",
+  "helper": {
+    "sites": [
+      "https://www.instagram.com/*",
+      "https://*.cdninstagram.com/*",
+      "https://*.fbcdn.net/*"
+    ],
+    "why": "Reads your DMs, posts and comments in your own signed-in Instagram; sends only a reply you approved."
+  },
+  "settings": [
     {
-      "provider": "microsoft",
-      "scopes": ["User.Read"],
-      "why": "Reads your name, to show which account the template's tool uses."
+      "id": "pollMinutes",
+      "label": "Look for new DMs every (minutes)",
+      "description": "How often the first page of your inbox is read in the background while the Helper is connected. 0 reads only when you open the chooser or a session asks.",
+      "type": "number",
+      "default": 5,
+      "min": 0,
+      "max": 1440
+    },
+    {
+      "id": "readRequests",
+      "label": "Read message requests",
+      "description": "Also read the Requests folder, and show it on the board. Off leaves that folder alone.",
+      "type": "boolean",
+      "default": false
     }
   ],
   "launch": [
     {
-      "id": "things",
-      "label": "Template things",
-      "icon": "box",
-      "description": "Start a session from one of the template's things",
-      "searchPlaceholder": "Search things"
-    }
-  ],
-  "panels": [
-    {
-      "id": "things",
-      "label": "Template",
-      "icon": "box",
-      "description": "The template's things, in a window of its own",
-      "folder": "panel",
-      "page": "index.html"
+      "id": "dm",
+      "label": "From an Instagram DM…",
+      "icon": "instagram",
+      "description": "Your Instagram DMs. The session starts knowing the thread, its pictures and the post it is about.",
+      "searchPlaceholder": "Filter by name or message…"
     }
   ]
 }

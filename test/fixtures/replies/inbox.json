@@ -1,0 +1,212 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "data": {
+      "get_slide_mailbox_for_iris_subscription": {
+        "id": "mailbox-1",
+        "iris_inactive_subscription_uq_seq_id": "9001",
+        "pinned_threads_v2": [],
+        "threads_by_folder": {
+          "page_info": { "has_next_page": true, "end_cursor": "inbox-cursor-2" },
+          "edges": [
+            {
+              "cursor": "c1",
+              "node": {
+                "id": "wrapped-1",
+                "as_ig_direct_thread": {
+                  "id": "thread-node-1",
+                  "thread_fbid": "340282366841710300949128000000001",
+                  "thread_id": "340282366841710300949128000000001",
+                  "thread_subtype": "IG_ONLY_ONE_TO_ONE",
+                  "is_group": false,
+                  "folder": "0",
+                  "system_folder": "inbox",
+                  "marked_as_unread": false,
+                  "last_activity_timestamp_ms": "1791720000000",
+                  "viewer": {
+                    "id": "1001",
+                    "pk": "1001",
+                    "username": "jimmy_dev",
+                    "full_name": "Jimmy Dev",
+                    "interop_messaging_user_fbid": "17841400000000001"
+                  },
+                  "users": [
+                    {
+                      "id": "1001",
+                      "pk": "1001",
+                      "username": "jimmy_dev",
+                      "full_name": "Jimmy Dev",
+                      "interop_messaging_user_fbid": "17841400000000001"
+                    },
+                    {
+                      "id": "2002",
+                      "pk": "2002",
+                      "username": "ada.codes",
+                      "full_name": "Ada Lovelace",
+                      "interop_messaging_user_fbid": "17841400000000002"
+                    }
+                  ],
+                  "slide_read_receipts": [
+                    {
+                      "participant_fbid": "17841400000000001",
+                      "watermark_timestamp_ms": "1791710000000"
+                    }
+                  ],
+                  "slide_messages": {
+                    "edges": [
+                      {
+                        "node": {
+                          "message_id": "mid.ada.3",
+                          "sender_fbid": "17841400000000002",
+                          "timestamp_ms": "1791720000000",
+                          "text_body": "Can you look at the booking page?",
+                          "content": {
+                            "__typename": "SlideMessageText",
+                            "text_body": "Can you look at the booking page?"
+                          },
+                          "sender": { "name": "ada.codes", "igid": "2002" }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "cursor": "c2",
+              "node": {
+                "id": "wrapped-2",
+                "as_ig_direct_thread": {
+                  "id": "thread-node-2",
+                  "thread_fbid": "340282366841710300949128000000003",
+                  "thread_subtype": "IG_ONLY_ONE_TO_ONE",
+                  "is_group": false,
+                  "system_folder": "inbox",
+                  "marked_as_unread": false,
+                  "last_activity_timestamp_ms": "1791700000000",
+                  "viewer": {
+                    "id": "1001",
+                    "username": "jimmy_dev",
+                    "interop_messaging_user_fbid": "17841400000000001"
+                  },
+                  "users": [
+                    {
+                      "id": "1001",
+                      "username": "jimmy_dev",
+                      "interop_messaging_user_fbid": "17841400000000001"
+                    },
+                    {
+                      "id": "3003",
+                      "username": "grace_h",
+                      "full_name": "Grace Hopper",
+                      "interop_messaging_user_fbid": "17841400000000003"
+                    }
+                  ],
+                  "slide_read_receipts": [
+                    {
+                      "participant_fbid": "17841400000000001",
+                      "watermark_timestamp_ms": "1791710000000"
+                    }
+                  ],
+                  "slide_messages": {
+                    "edges": [
+                      {
+                        "node": {
+                          "message_id": "mid.grace.1",
+                          "sender_fbid": "17841400000000003",
+                          "timestamp_ms": "1791700000000",
+                          "text_body": "Love this one!",
+                          "content": {
+                            "__typename": "SlideMessageXMAContent",
+                            "xma_text_body": "Love this one!",
+                            "xma": {
+                              "target_url": "https://www.instagram.com/stories/jimmy_dev/3400000000000001234/",
+                              "header_title_text": "Replied to your story",
+                              "preview_image": {
+                                "url": "https://scontent.cdninstagram.com/v/t51/story-preview.jpg"
+                              }
+                            }
+                          },
+                          "sender": { "name": "grace_h", "igid": "3003" }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "cursor": "c3",
+              "node": {
+                "id": "wrapped-3",
+                "as_ig_direct_thread": {
+                  "id": "thread-node-3",
+                  "thread_fbid": "340282366841710300949128000000002",
+                  "thread_title": "Weekend crew",
+                  "thread_subtype": "IGD_GROUP",
+                  "is_group": true,
+                  "system_folder": "inbox",
+                  "marked_as_unread": false,
+                  "last_activity_timestamp_ms": "1791690000000",
+                  "viewer": {
+                    "id": "1001",
+                    "username": "jimmy_dev",
+                    "interop_messaging_user_fbid": "17841400000000001"
+                  },
+                  "users": [
+                    {
+                      "id": "1001",
+                      "username": "jimmy_dev",
+                      "interop_messaging_user_fbid": "17841400000000001"
+                    },
+                    {
+                      "id": "2002",
+                      "username": "ada.codes",
+                      "interop_messaging_user_fbid": "17841400000000002"
+                    },
+                    {
+                      "id": "3003",
+                      "username": "grace_h",
+                      "interop_messaging_user_fbid": "17841400000000003"
+                    }
+                  ],
+                  "slide_read_receipts": [
+                    {
+                      "participant_fbid": "17841400000000001",
+                      "watermark_timestamp_ms": "1791695000000"
+                    }
+                  ],
+                  "slide_messages": {
+                    "edges": [
+                      {
+                        "node": {
+                          "message_id": "mid.crew.1",
+                          "sender_fbid": "17841400000000003",
+                          "timestamp_ms": "1791690000000",
+                          "content": {
+                            "__typename": "SlideMessageMultiMediaContent",
+                            "ordered_photo_video_attachments": [
+                              {
+                                "attachment_cdn_url": "https://scontent.cdninstagram.com/v/t51/crew-1.jpg"
+                              },
+                              {
+                                "attachment_cdn_url": "https://scontent.cdninstagram.com/v/t51/crew-2.jpg"
+                              }
+                            ]
+                          },
+                          "sender": { "name": "grace_h", "igid": "3003" }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

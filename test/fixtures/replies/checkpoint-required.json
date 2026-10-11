@@ -1,0 +1,11 @@
+{
+  "status": 400,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "message": "checkpoint_required",
+    "checkpoint_url": "https://www.instagram.com/challenge/?next=/direct/inbox/",
+    "lock": true,
+    "status": "fail"
+  }
+}

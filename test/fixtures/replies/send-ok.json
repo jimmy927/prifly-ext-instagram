@@ -1,0 +1,14 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "data": {
+      "xig_direct_text_send_with_slide_messaging_response": {
+        "message_id": "mid.sent.1",
+        "timestamp_ms": "1791721000000",
+        "id": "sent-node-1"
+      }
+    }
+  }
+}

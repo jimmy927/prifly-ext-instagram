@@ -1,0 +1,46 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "data": {
+      "fetch__SlideThread": {
+        "id": "thread-node-1",
+        "as_ig_direct_thread": {
+          "id": "thread-node-1",
+          "slide_messages": {
+            "page_info": { "has_previous_page": false },
+            "edges": [
+              {
+                "node": {
+                  "message_id": "mid.jimmy.0",
+                  "sender_fbid": "17841400000000001",
+                  "timestamp_ms": "1791600000000",
+                  "text_body": "Thanks for the earlier note, Ada.",
+                  "content": {
+                    "__typename": "SlideMessageText",
+                    "text_body": "Thanks for the earlier note, Ada."
+                  },
+                  "sender": { "name": "jimmy_dev", "igid": "1001" }
+                }
+              },
+              {
+                "node": {
+                  "message_id": "mid.ada.0",
+                  "sender_fbid": "17841400000000002",
+                  "timestamp_ms": "1791500000000",
+                  "text_body": "Earlier note about the invoice.",
+                  "content": {
+                    "__typename": "SlideMessageText",
+                    "text_body": "Earlier note about the invoice."
+                  },
+                  "sender": { "name": "ada.codes", "igid": "2002" }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

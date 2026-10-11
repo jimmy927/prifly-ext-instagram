@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "errors": [
+      {
+        "message": "Query with doc_id 27262915580045003 was not found",
+        "severity": "CRITICAL",
+        "code": 1675030
+      }
+    ],
+    "data": null
+  }
+}

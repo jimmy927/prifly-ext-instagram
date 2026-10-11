@@ -1,0 +1,24 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/v1/media/3400000000000009999/comments/17900000000000001/child_comments/",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "status": "ok",
+    "child_comments": [
+      {
+        "pk": "17900000000000011",
+        "text": "Yes, iOS 18 too.",
+        "created_at": 1791110000,
+        "comment_like_count": 1,
+        "user": { "pk": "1001", "username": "jimmy_dev" }
+      },
+      {
+        "pk": "17900000000000012",
+        "text": "Thanks!",
+        "created_at": 1791120000,
+        "comment_like_count": 0,
+        "user": { "pk": "2002", "username": "ada.codes" }
+      }
+    ]
+  }
+}

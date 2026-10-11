@@ -1,0 +1,20 @@
+{
+  "probe": {
+    "version": "2026-10-a",
+    "state": "signed-in",
+    "username": "jimmy_dev",
+    "userId": "1001"
+  },
+  "tokens": {
+    "version": "2026-10-a",
+    "fb_dtsg": "NAcTestDtsgToken",
+    "lsd": "AVqTestLsd",
+    "jazoest": "25011",
+    "csrf": "csrf-from-page",
+    "userId": "1001",
+    "docIds": {
+      "PolarisDirectInboxQuery": "27262915580045003",
+      "IGDThreadDetailQuery": "37117700834487428"
+    }
+  }
+}

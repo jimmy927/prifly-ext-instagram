@@ -1,0 +1,6 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/accounts/login/?next=%2Fapi%2Fgraphql",
+  "headers": { "content-type": "text/html; charset=utf-8" },
+  "body": "<!DOCTYPE html><html><head><title>Login • Instagram</title></head><body>Log in</body></html>"
+}

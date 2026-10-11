@@ -1,0 +1,52 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "data": {
+      "fetch__SlideMailbox": {
+        "id": "mailbox-1",
+        "threads_by_folder": {
+          "page_info": { "has_next_page": false },
+          "edges": [
+            {
+              "node": {
+                "id": "wrapped-9",
+                "as_ig_direct_thread": {
+                  "thread_fbid": "340282366841710300949128000000009",
+                  "thread_subtype": "IG_ONLY_ONE_TO_ONE",
+                  "folder": "1",
+                  "system_folder": "pending",
+                  "last_activity_timestamp_ms": "1791600000000",
+                  "viewer": { "id": "1001", "interop_messaging_user_fbid": "17841400000000001" },
+                  "users": [
+                    { "id": "1001", "interop_messaging_user_fbid": "17841400000000001" },
+                    {
+                      "id": "9009",
+                      "username": "stranger_9",
+                      "full_name": "Sam Stranger",
+                      "interop_messaging_user_fbid": "17841400000000009"
+                    }
+                  ],
+                  "slide_messages": {
+                    "edges": [
+                      {
+                        "node": {
+                          "message_id": "mid.req.1",
+                          "sender_fbid": "17841400000000009",
+                          "timestamp_ms": "1791600000000",
+                          "text_body": "Hi, do you do custom work?",
+                          "sender": { "name": "stranger_9" }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

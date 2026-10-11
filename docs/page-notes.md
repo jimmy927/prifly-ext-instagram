@@ -1,0 +1,139 @@
+# What the plugin assumes about Instagram
+
+Page version `2026-10-a` (`PAGE_VERSION` in `page.ts`). Everything below is **UNVERIFIED**: it was
+written from research (mautrix-meta `pkg/instameow` and `pkg/messagix`, instaloader, yt-dlp, read at their
+2026-10 heads), not from a live page. The replies in `test/fixtures/replies/` and the page results in
+`test/fixtures/pages/` are invented to match these guesses, so the unit tests pass whether or not the
+guesses are right. A live check on the reader's own signed-in tab, with the Helper paired, is the first
+thing to do; it should change `web.ts`, the `parse-*.ts` files and `page-fns.ts` and nothing else.
+
+Suggested live check, in this order, each recorded as a scrubbed fixture:
+
+1. `probeCode()` and `tokensCode()` in the tab: do they return what section 1 and 2 assume?
+2. One `inbox()` (`PolarisDirectInboxQuery`) page: does the board fill? Do unread, names and the last line
+   look right?
+3. One `thread(id)` the reader names, with a picture and a shared post, and its older page.
+4. `me`, `posts`, `media`, `comments`, `childComments`.
+5. No live send unless the reader names the thread and the text.
+
+## 1. The probe (`pageProbe`)
+
+| Assumption | How to check |
+|---|---|
+| `ds_user_id` is a readable (not HttpOnly) cookie that exists exactly when signed in | Read `document.cookie` signed in and signed out |
+| A doubted session is on a path starting `/challenge/`, `/checkpoint/` or `/auth_platform/`; the login page starts `/accounts/login` | Read the path when it happens; a checkpoint is not something to trigger on purpose |
+| `require("PolarisViewer").getViewer().username` is the user's name, else the inline JSON has `"viewer":{...,"username":"…"}` | Print both; the name is only shown for information, `""` is fine |
+| The page has `window.require` (Facebook's module system) | `typeof window.require` |
+
+## 2. The tokens (`pageTokens`)
+
+| Assumption | How to check |
+|---|---|
+| `require("DTSGInitialData").token` is `fb_dtsg`; else `"DTSGInitialData",[],{"token":"…"}` or `"dtsg":{"token":"…"}` is in a `script[type="application/json"]` | Compare with the `fb_dtsg` field of a request the page itself sends (Network tab) |
+| `require("LSD").token` is `lsd`; else `"LSD",[],{"token":"…"}` is inline | Same, `lsd` field and `x-fb-lsd` header |
+| `jazoest` is `"2"` followed by the sum of the char codes of `fb_dtsg` | Same, `jazoest` field |
+| `csrftoken` and `ds_user_id` are readable cookies | `document.cookie`; the fetch also returns both with `cookies: ["csrftoken", "ds_user_id"]` and the plugin keeps the newest |
+| `require("<FriendlyName>$Parameters").params.id` is the current doc id for each query name we use (`DOC_NAMES` in `web.ts`) | Compare with the `doc_id` of the page's own request for that name; if the module name is different, `docIds` stays empty and `web.ts`'s constants are used |
+
+The tokens and doc ids are kept **in memory only** (never in `state.json`) until a `signed-out` or
+`doc-stale` answer; a restart reads them again.
+
+## 3. Doc ids (`FALLBACK_DOC_IDS` in `web.ts`; as of 2026-10, they rotate)
+
+| Query | doc_id |
+|---|---|
+| `PolarisDirectInboxQuery` | 27262915580045003 |
+| `IGDThreadListOffMsysPaginationQuery` | 27712934271665380 |
+| `IGDThreadDetailQuery` | 37117700834487428 |
+| `IGDMessageListOffMsysQuery` | 27502152406082940 |
+| `IGDirectTextSendMutation` | 26911679871773184 |
+
+A stale one is a GraphQL error whose text names a persisted query or a missing doc id, or error code
+1357004 ("please reload"); `classify` calls that `doc-stale` (`STALE` in `web.ts`: check the real wording),
+the plugin reads the page again once and asks again.
+
+## 4. The requests (`web.ts`)
+
+| Assumption | How to check |
+|---|---|
+| GraphQL is `POST https://www.instagram.com/api/graphql`, form-urlencoded, with `av`, `fb_api_caller_class=RelayModern`, `fb_api_req_friendly_name`, `server_timestamps=true`, `variables`, `doc_id`, `fb_dtsg`, `jazoest`, `lsd` | Compare with the page's own request. The web client also sends `__a`, `__d`, `__user`, `__comet_req`, `dpr`, `__rev`, `__s`, `__hsi`, `__spin_*`, `__crn`...: this plugin omits them; if Instagram wants any, add them in `graphql()` |
+| Headers `x-csrftoken`, `x-ig-app-id: 936619743392459`, `x-fb-lsd`, `x-fb-friendly-name`, `x-asbd-id: 359341`, `content-type`; Origin and Referer `https://www.instagram.com/` | Same |
+| Inbox variables: `device_id_for_iris_subscription: ""` and the four `__relay_internal__pv__…` providers (mautrix passes the MQTT web device id as the first; `""` may be refused) | If `""` is refused, the page code must read the device id (`IGDMqttWebDeviceID`) |
+| Later inbox pages and the **requests folder**: `IGDThreadListOffMsysPaginationQuery` with `count`, `cursor`, `folder` (`""` for primary, `"pending"` for requests), `newer_than_timestamp_ms`, `id` = the viewer's messaging id (`interop_messaging_user_fbid`) | The `folder` words are a guess; mautrix has a separate `IGListMessageRequests…` payload with `enable_pending_threads_list` |
+| Thread variables: `thread_fbid` (first page); `before`, `last`, `id` (older pages) | Compare with the page opening a thread and scrolling up |
+| Send variables: `ig_thread_igid` (the thread's long id) when there is one, else `recipient_igids`; `offline_threading_id` (`now_ms << 22 \| random22`); `text.sensitive_string_value`; `send_attribution: "igd_web_chat_tab:in_thread"` | Compare with the page sending one message, **then** send one to a thread the reader names |
+| REST: `GET /api/v1/users/<id>/info/`, `/api/v1/feed/user/<id>/?count=12&max_id=`, `/api/v1/media/<id>/info/`, `/api/v1/media/<id>/comments/?min_id=`, `…/comments/<pk>/child_comments/`, with `x-ig-app-id`, `x-csrftoken`, `x-ig-www-claim: 0`, `x-asbd-id`, `x-requested-with: XMLHttpRequest` | Whether the web app id still works on `/api/v1`; instaloader uses GraphQL doc `7898261790222653` for posts instead |
+| The Helper's `fetch` sends the browser's cookies (`credentials: "include"` by default) with the right Origin / Referer, and follows a redirect to `/accounts/login/` inside `helper.sites` | `helper.sites` has only `www.instagram.com`, `*.cdninstagram.com` and `*.fbcdn.net`: a redirect to another host would be refused (`refused`) rather than classified |
+
+## 5. The replies (`parse-dm.ts`, `parse-rest.ts`)
+
+Field paths, from mautrix `slidetypes` and instaloader / yt-dlp. A wrong path reads as an empty value, or
+a reply the plugin calls unreadable ("not in a shape this plugin can read"), never a crash.
+
+| Reply | Assumed path |
+|---|---|
+| Inbox, first page | `data.get_slide_mailbox_for_iris_subscription.threads_by_folder.edges[].node.as_ig_direct_thread` (+ `pinned_threads_v2[]`), `…page_info.{has_next_page,end_cursor}` |
+| Inbox, later page | `data.fetch__SlideMailbox.threads_by_folder…` |
+| Thread, first page | `data.get_slide_thread_nullable.as_ig_direct_thread`, messages in `slide_messages.edges[].node`, `page_info.{has_previous_page,start_cursor}` (older messages come *before* the start cursor) |
+| Thread, older page | `data.fetch__SlideThread.as_ig_direct_thread.slide_messages` (messages only: the viewer comes from the inbox) |
+| A thread | `thread_fbid` (our id), `thread_id`, `thread_title`, `thread_subtype` (`IGD_GROUP` for a group), `is_group`, `users[]` (`id`, `pk`, `username`, `full_name`, `interop_messaging_user_fbid`), `viewer`, `marked_as_unread`, `slide_read_receipts[]` (`participant_fbid`, `watermark_timestamp_ms`), `folder`, `system_folder`, `last_activity_timestamp_ms` |
+| A message | `message_id`, `sender_fbid`, `timestamp_ms` (a string of ms), `text_body`, `sender.{name,igid}`, `content.__typename` and its fields |
+| Content types read | `SlideMessageText`, `SlideMessageImageContent.attachments[]`, `SlideMessageMultiMediaContent.ordered_photo_video_attachments[]`, `SlideMessageVideosContent.videos[]` (preview frame only), `SlideMessageAnimatedMediaContent.animated_media[]`, stickers (`preview_url`), `SlideMessageXMAContent.xma` (a shared post, reel, story or link), `SlideMessageAdminText` (dropped). Raven (view-once) images, audio and the AI types are not read |
+| A picture | `attachment_cdn_url` (else the fallback, else `preview_cdn_url`) |
+| A shared item (`xma`) | `target_url`, `target_id`, `title_text` / `header_title_text` / `xmaTitle`, `caption_body_text` / `subtitle_text`, `preview_image.url` / `xmaPreviewImage.url` |
+| Send | `data.xig_direct_text_send_with_slide_messaging_response.{message_id,timestamp_ms,id}` |
+| Profile | `user.{pk,username,full_name}` |
+| Feed | `items[]` (`pk`, `code`, `taken_at` in seconds, `media_type` 1 photo / 2 video / 8 carousel, `caption.text`, `like_count`, `comment_count`, `image_versions2.candidates[0].url`, `carousel_media[]`), `more_available`, `next_max_id` |
+| Media info | `items[0]`, same shape |
+| Comments | `comments[]` (`pk`, `text`, `created_at`, `user.username`, `comment_like_count`, `child_comment_count`), `next_min_id` (else `next_max_id`) |
+| Child comments | `child_comments[]` |
+
+Derived, and so also guesses:
+
+- **Unread** = `marked_as_unread`, or the last message is not the reader's and is newer than the reader's
+  read-receipt watermark.
+- **Requests** = `folder` / `system_folder` naming `pending`, `request`, `spam` or `hidden`, or the row came
+  from the requests query.
+- **Shared item kind** = the path of `target_url`: `/p/` or `/tv/` post, `/reel/` or `/reels/` reel,
+  `/stories/` story, anything else a link. A **story reply** is a message whose shared item is a story.
+- **Media id of a post or reel** = `target_id` when it is all digits, else decoded from the shortcode in
+  the address (base64 over `A–Z a–z 0–9 - _`). A story's id is the number at the end of its address; it is
+  not read through `media/<id>/info/` (only the DM's own preview of a story is used).
+- Messages in `slide_messages` may come in any order: they are sorted by `timestamp_ms`.
+
+## 6. What an enforcement answer looks like (`classify` in `web.ts`)
+
+| Class | Rule | Check |
+|---|---|---|
+| `rate-limited` | HTTP 429 | |
+| `checkpoint` | `checkpoint_required` or `challenge_required` in the body, or `/challenge/`, `/checkpoint/` or `/auth_platform/` in the final URL | |
+| `signed-out` | `/accounts/login` in the final URL, or `login_required` in the body | Note a redirect to `/accounts/login/` must stay inside `helper.sites` |
+| `action-block` | `feedback_required` in the body | |
+| `doc-stale` | an `errors` / `error` key plus words about a persisted query or a doc id not found, or 1357004 | Check the real wording |
+| `failed` | any other status 400 or above | |
+
+The rules are checked in that order, so a 429 whose body also says `feedback_required` is a rate limit.
+Either of the first two stops reading (one hour; completely); `signed-out` shows the sign-in row.
+
+## 7. Plugin-level assumptions about the Helper
+
+- `tab` only FINDS an open tab matching the URL by `match`, else creates one; it never navigates. So the
+  plugin asks for `https://www.instagram.com/` with `match: "origin"` and nothing else (one tab). Page code
+  runs in it with `world: "MAIN"` and `retry: "safe"` (both strings only read).
+- `fetch` is called with `cookies: ["csrftoken", "ds_user_id"]` and returns them by name; the jar is
+  never read in bulk. Pictures are fetched with `credentials: "omit"` and no `cookies`, and come back as
+  `bodyBase64` with a `content-type` header.
+- Pace: 5 s between commands, 50 % jitter, 90 commands an hour, all in the `instagram.com` lane. A cold
+  start is three commands (probe, tokens, inbox), a poll is one. A thread read is one or two (older page),
+  and up to ten more for pictures; a launch adds one for a shared post and one for its picture.
+- A send is `retry: "never"`: when the answer is lost the plugin does not send it again and does not keep
+  the draft.
+
+## 8. What the live check should record here
+
+1. Which entries above held, which changed (and the new values).
+2. The real doc-stale wording, and what a real 429, `feedback_required` and checkpoint look like.
+3. Whether Instagram refuses the omitted form fields (`__a`, `__d`, `__user`, ...), or the empty
+   `device_id_for_iris_subscription`.
+4. Whether the folder words and the requests query are right.
+5. Whether a story reply and a shared reel look as assumed.

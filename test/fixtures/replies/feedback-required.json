@@ -1,0 +1,12 @@
+{
+  "status": 400,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "message": "feedback_required",
+    "spam": true,
+    "feedback_title": "Try Again Later",
+    "feedback_message": "We limit how often you can do certain things on Instagram.",
+    "status": "fail"
+  }
+}

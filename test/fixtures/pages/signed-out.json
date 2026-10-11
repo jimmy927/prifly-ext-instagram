@@ -1,0 +1,12 @@
+{
+  "probe": { "version": "2026-10-a", "state": "signed-out", "username": "", "userId": "" },
+  "tokens": {
+    "version": "2026-10-a",
+    "fb_dtsg": "NAcLoggedOutDtsg",
+    "lsd": "AVqLoggedOutLsd",
+    "jazoest": "25011",
+    "csrf": "csrf-logged-out",
+    "userId": "",
+    "docIds": {}
+  }
+}
