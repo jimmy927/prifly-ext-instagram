@@ -136,4 +136,5 @@ Either of the first two stops reading (one hour; completely); `signed-out` shows
 3. Whether Instagram refuses the omitted form fields (`__a`, `__d`, `__user`, ...), or the empty
    `device_id_for_iris_subscription`.
 4. Whether the folder words and the requests query are right.
-5. Whether a story reply and a shared reel look as assumed.
+5. What a real send answer looks like (a successful send the plugin cannot parse is treated as possibly sent, and its draft is dropped).
+6. Whether a story reply and a shared reel look as assumed.

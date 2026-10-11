@@ -45,6 +45,17 @@ export type SendOutcome =
   | { state: "not-sent"; reason: string }
   | { state: "unknown" };
 
+const NEVER_SENT: readonly string[] = [
+  "paused",
+  "checkpoint",
+  "signed-out",
+  "doc-stale",
+  "failed",
+  "not-paired",
+  "offline",
+  "no-user-scripts",
+  "refused",
+];
 const QUIET: readonly string[] = ["signed-out", "checkpoint", "paused"];
 
 export class Instagram {
@@ -417,7 +428,10 @@ export class Instagram {
       recipes.send(threadId, row?.userIds ?? [], text, offline.toString()),
     );
     if (read.ok) return { state: "sent", messageId: read.value.messageId };
-    if (read.kind === "unknown") return { state: "unknown" };
+    // Only a failure that provably came before the request left, or an HTTP error answer, means
+    // nothing went out. A lost answer, a timeout, a dropped connection or a 200 that could not
+    // be read may all hide a message that was sent.
+    if (!NEVER_SENT.includes(read.kind)) return { state: "unknown" };
     // Nothing went out: the minute is not used up.
     this.state.lastSendAt = 0;
     await this.save();

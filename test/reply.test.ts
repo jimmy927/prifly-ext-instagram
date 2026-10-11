@@ -193,3 +193,27 @@ test("a waiting draft is still there after a restart, on the session that wrote 
   expect(chips().map((c) => c.key)).toContain(key);
   expect(await module.action?.(key, "discard")).toContain("Discarded");
 });
+
+test("a 200 send answer the plugin cannot read may have sent: the draft is dropped, not offered again", async () => {
+  h = await start();
+  const key = await draft();
+  h.helper.replyOnce(SENDS, {
+    status: 200,
+    url: "https://www.instagram.com/api/graphql",
+    headers: { "content-type": "application/json" },
+    body: { data: { something_new: {} } },
+  });
+  await expect(module.action?.(key, "send")).rejects.toThrow("may or may not have been sent");
+  expect(h.api.prompts[0]?.text).toContain("Do NOT send it again");
+  expect(chips().some((c) => c.key === key)).toBe(false);
+  expect(h.helper.fetches(SENDS)).toHaveLength(1);
+});
+
+test("a timeout on the send may have sent too: same result", async () => {
+  h = await start();
+  const key = await draft();
+  h.helper.failNext("timeout");
+  await expect(module.action?.(key, "send")).rejects.toThrow("may or may not have been sent");
+  expect(h.api.prompts[0]?.text).toContain("Do NOT send it again");
+  expect(chips().some((c) => c.key === key)).toBe(false);
+});
