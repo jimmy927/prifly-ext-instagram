@@ -120,3 +120,9 @@ ln -s ~/src/prifly-ext-instagram ~/.local/share/prifly/extensions/instagram
 
 Enable it in the Extensions dialog, pair the Helper, sign in to Instagram, then open the chooser.
 Until prifly adds an `instagram` icon the launcher draws a dot and the chips use the `link` icon.
+
+## License and contributing
+
+Source-available under the Functional Source License 1.1 with an Apache 2.0 future license (`LICENSE.md`): use it, change it and fix it freely, but not to offer a competing product. Each version becomes Apache 2.0 two years after its release.
+
+Pull requests are welcome. Before one can be merged, its author signs the contributor agreement (`CLA.md`), which assigns the copyright in the contribution to The Startup Factory AB; the CLA bot asks for it on the pull request.
