@@ -138,3 +138,16 @@ Either of the first two stops reading (one hour; completely); `signed-out` shows
 4. Whether the folder words and the requests query are right.
 5. What a real send answer looks like (a successful send the plugin cannot parse is treated as possibly sent, and its draft is dropped).
 6. Whether a story reply and a shared reel look as assumed.
+
+## Raw answers kept on a failure (`debug.ts`)
+
+When an answer cannot be read (`unreadable`: not JSON, or not the shape the parser knows), the plugin
+writes it to `<api.folder>/debug/<name>.json`, where `<name>` is the GraphQL friendly name or, for REST,
+the request path as a slug (`api-v1-feed-user-1001`). Only the last failure per name is kept. The file
+holds `{ at, url, status, friendlyName, docId, pageVersion, headers, body }`: the response headers
+(without `set-cookie`) and the body text cut at 2 MB. The request, its headers and the page's tokens
+(`fb_dtsg`, `lsd`, `csrftoken`, also where the answer echoes them) are never written. The tool's error
+ends with " The raw answer is in <path>." and `raw_kept` is logged with `{ query, path }`.
+
+It is always on, with no setting: it fires only on a failure and stays on the reader's own disk. Use the
+file to fix the parser to the real shape, then record it as a scrubbed fixture.

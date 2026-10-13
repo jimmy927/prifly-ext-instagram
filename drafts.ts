@@ -12,7 +12,7 @@ import type { ThreadRow } from "./parse";
 import type { Draft } from "./state";
 
 /** Chip icons: `instagram` is not one of prifly's yet, so the chip uses `link` until it is. */
-export const CHIP_ICON = "link";
+export const CHIP_ICON = "instagram";
 
 export const DRAFT_PREFIX = "draft:";
 const MOST_DRAFTS = 20;

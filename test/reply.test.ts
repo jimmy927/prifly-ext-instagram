@@ -36,7 +36,7 @@ test("instagram_reply stores a draft and puts a chip on the calling session; not
   expect(out).toContain('"Reply to @ada.codes"');
   expect(h.helper.fetches(SENDS)).toEqual([]);
   const chip = chips().find((c) => c.key.startsWith("draft:"));
-  expect(chip).toMatchObject({ label: "Reply to @ada.codes", tone: "warning", icon: "link" });
+  expect(chip).toMatchObject({ label: "Reply to @ada.codes", tone: "warning", icon: "instagram" });
   expect(chip?.url).toBe(`https://www.instagram.com/direct/t/${ADA}/`);
   expect(chip?.details).toContain("On it.\nBack soon.");
   const [send, discard] = chip?.actions ?? [];

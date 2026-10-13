@@ -10,17 +10,16 @@
  *
  * Every call carries `site: "instagram.com"`, so all of them share one lane and one pace.
  *
- * The Helper's types are not in `@prifly/extension-api` yet: `helper-types.ts` holds them, and
- * `api.helper` is read as a field that may be absent.
+ * `api.helper` is a field that may be absent (a prifly that predates the Helper).
  */
 
-import type { ExtensionApi } from "@prifly/extension-api";
 import type {
+  ExtensionApi,
   ExtensionHelperApi,
   ExtensionHelperStatus,
   HelperFetchRequest,
   HelperFetchResponse,
-} from "./helper-types";
+} from "@prifly/extension-api";
 
 /** All of this plugin's calls share one lane, so they are paced as one person would be. */
 export const SITE = "instagram.com";
@@ -59,6 +58,7 @@ export type Fetched = {
   body: string;
   bodyBase64: string;
   contentType: string;
+  headers: Record<string, string>;
   cookies: Record<string, string>;
 };
 
@@ -75,8 +75,6 @@ export type Helper = {
   /** Brings the one tab to the front. */
   openTab(): Promise<Outcome<null>>;
 };
-
-type WithHelper = ExtensionApi & { helper?: ExtensionHelperApi };
 
 const KINDS: readonly string[] = [
   "not-paired",
@@ -117,6 +115,7 @@ function fetched(answer: HelperFetchResponse): Fetched {
     body: answer.body ?? "",
     bodyBase64: answer.bodyBase64 ?? "",
     contentType: answer.headers["content-type"] ?? answer.headers["Content-Type"] ?? "",
+    headers: answer.headers,
     cookies: answer.cookies ?? {},
   };
 }
@@ -213,7 +212,7 @@ class Link implements Helper {
 }
 
 export function createHelper(api: ExtensionApi): Helper {
-  const helper = (api as WithHelper).helper;
+  const helper = api.helper;
   if (helper !== undefined) {
     try {
       helper.pace(SITE, PACE);

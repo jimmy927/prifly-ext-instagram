@@ -9,7 +9,7 @@
  * UNVERIFIED against a live Instagram: see docs/page-notes.md.
  */
 
-import type { HelperFetchRequest } from "./helper-types";
+import type { HelperFetchRequest } from "@prifly/extension-api";
 import type { Comment, Comments, Folder, Inbox, Me, Media, Posts, Sent, ThreadPage } from "./parse";
 import { parseInbox, parseSent, parseThread } from "./parse-dm";
 import { parseChildComments, parseComments, parseMe, parseMedia, parsePosts } from "./parse-rest";

@@ -10,13 +10,13 @@
 import type {
   Decoration,
   ExtensionApi,
+  ExtensionHelperApi,
   ExtensionPickAnswer,
   ExtensionSession,
   ExtensionTool,
   LauncherFlag,
   SettingValues,
 } from "@prifly/extension-api";
-import type { ExtensionHelperApi } from "../helper-types";
 
 /** What the extension did with the fake api, to look at in a test. */
 export type FakeApi = {
@@ -56,7 +56,7 @@ export function fakeApi(
     prompts: [],
   };
   const known = options.sessions ?? [];
-  const api: ExtensionApi & { helper?: ExtensionHelperApi } = {
+  const api: ExtensionApi = {
     features: ["settings", "start-session", "session-lookup", "helper"],
     ...(options.helper === undefined ? {} : { helper: options.helper }),
     ...(options.settings === undefined ? {} : { settings: options.settings }),
@@ -86,11 +86,17 @@ export function fakeApi(
     start: async () => ({ started: false, reason: "A fake api starts no session." }),
     snooze: () => undefined,
     dialog: async () => null,
+    openUrl: async () => true,
   };
   const callTool: FakeApi["callTool"] = (name, args, pick = null, session = "fake-session") => {
     const tool = tools.find((each) => each.name === name);
     if (tool === undefined) throw new Error(`No tool ${name} registered`);
-    const ctx = { session, pick: async () => pick, signal: new AbortController().signal };
+    const ctx = {
+      session,
+      scratchpad: options.folder ?? process.cwd(),
+      pick: async () => pick,
+      signal: new AbortController().signal,
+    };
     return tool.call(args, ctx);
   };
   return { api, tools: () => tools, callTool, ...fake };

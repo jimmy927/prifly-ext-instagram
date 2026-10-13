@@ -11,8 +11,9 @@
  * It never reads the cookie jar in bulk: only `csrftoken` and `ds_user_id` come back with a fetch.
  */
 
-import type { ExtensionApi } from "@prifly/extension-api";
-import type { FailKind, Helper } from "./helper";
+import type { ExtensionApi, HelperFetchRequest } from "@prifly/extension-api";
+import { keepRaw } from "./debug";
+import type { FailKind, Fetched, Helper } from "./helper";
 import { PAGE_VERSION, probeCode, tokensCode } from "./page";
 import { parseBody } from "./parse";
 import { type Probe, parseProbe, parseTokens } from "./parse-page";
@@ -162,7 +163,8 @@ export class Web {
     if (stopped !== null) return stopped;
     const creds = await this.ensureCreds();
     if (!creds.ok) return creds;
-    const sent = await this.deps.helper.fetch(recipe.build(creds.value), { retry: recipe.retry });
+    const request = recipe.build(creds.value);
+    const sent = await this.deps.helper.fetch(request, { retry: recipe.retry });
     if (!sent.ok) return sent;
     const reply = sent.value;
     if (this.creds !== null) {
@@ -170,19 +172,60 @@ export class Web {
       this.creds.userId = reply.cookies["ds_user_id"] || this.creds.userId;
     }
     const kind = classify(reply);
-    if (kind === "ok") return this.read(recipe, reply.body);
+    if (kind === "ok") return await this.read(recipe, request, reply);
     return await this.refuse(kind, recipe.name, reply.status);
   }
 
-  private read<T>(recipe: Recipe<T>, body: string): Read<T> {
-    const json = parseBody(body);
+  private async read<T>(
+    recipe: Recipe<T>,
+    request: HelperFetchRequest,
+    reply: Fetched,
+  ): Promise<Read<T>> {
+    const json = parseBody(reply.body);
     const value = json === null ? null : recipe.parse(json);
     if (value !== null) return { ok: true, value };
-    return {
-      ok: false,
-      kind: "unreadable",
-      message: `Instagram's answer to ${recipe.name} was not in a shape this plugin can read (page code ${PAGE_VERSION}).`,
-    };
+    const message = `Instagram's answer to ${recipe.name} was not in a shape this plugin can read (page code ${PAGE_VERSION}).`;
+    const kept = await this.keep(recipe, request, reply);
+    const where = kept === null ? "" : ` The raw answer is in ${kept}.`;
+    return { ok: false, kind: "unreadable", message: message + where };
+  }
+
+  /** Keeps the raw answer of a request that could not be read; null if the file could not be written. */
+  private async keep<T>(
+    recipe: Recipe<T>,
+    request: HelperFetchRequest,
+    reply: Fetched,
+  ): Promise<string | null> {
+    const form = new URLSearchParams(request.body ?? "");
+    const isGraphql = form.has("fb_api_req_friendly_name");
+    // What the request itself carried: the answer might echo it, and it never goes to disk.
+    const secrets = [
+      form.get("fb_dtsg"),
+      form.get("lsd"),
+      request.headers?.["x-csrftoken"],
+      request.headers?.["x-fb-lsd"],
+    ].filter((each): each is string => each !== undefined && each !== null);
+    try {
+      const path = await keepRaw({
+        folder: this.deps.api.folder,
+        at: this.deps.now(),
+        name: recipe.name,
+        isGraphql,
+        requestUrl: request.url,
+        docId: isGraphql ? form.get("doc_id") : null,
+        pageVersion: PAGE_VERSION,
+        reply,
+        secrets,
+      });
+      this.deps.api.log("raw_kept", { query: recipe.name, path });
+      return path;
+    } catch (caught) {
+      this.deps.api.log("raw_keep_failed", {
+        query: recipe.name,
+        message: caught instanceof Error ? caught.message : String(caught),
+      });
+      return null;
+    }
   }
 
   private async refuse(kind: string, name: string, status: number): Promise<Read<never>> {

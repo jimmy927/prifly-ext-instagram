@@ -93,7 +93,8 @@ with how to check each, is in `docs/page-notes.md`.
 | `web.ts` | The recipes (`me`, `posts`, `media`, `comments`, `childComments`, `inbox`, `thread`, `send`) and `classify` |
 | `parse.ts`, `parse-dm.ts`, `parse-rest.ts`, `parse-page.ts` | Tolerant zod parsers into small types |
 | `page-fns.ts`, `page.ts` | The code that runs in the tab, as typed functions, and `PAGE_VERSION` with the two code strings built from them with `fn.toString()` |
-| `helper.ts`, `helper-types.ts` | The only module touching `api.helper`; the Helper's types, copied until `@prifly/extension-api` ships them |
+| `helper.ts` | The only module touching `api.helper` |
+| `debug.ts` | The raw answer kept in `<folder>/debug/` when a reply cannot be read |
 | `state.ts` | `state.json`: cached conversations, ignored, links to sessions, waiting drafts, pause and checkpoint. The page's tokens are never written to disk |
 | `problem.ts`, `board.ts` | The setup rows, the launcher's flag and the board |
 | `launch.ts`, `pictures.ts`, `format.ts` | Open, launch and launched; pictures from the CDN on disk; transcripts |

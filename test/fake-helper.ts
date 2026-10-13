@@ -14,7 +14,7 @@ import type {
   HelperFetchRequest,
   HelperLookup,
   HelperTarget,
-} from "../helper-types";
+} from "@prifly/extension-api";
 
 export const FIXTURES = join(import.meta.dir, "fixtures");
 
