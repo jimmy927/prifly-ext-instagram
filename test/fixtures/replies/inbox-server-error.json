@@ -1,0 +1,39 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/graphql",
+  "headers": { "content-type": "text/javascript; charset=utf-8" },
+  "body": {
+    "data": { "get_slide_mailbox_for_iris_subscription": null },
+    "errors": [
+      {
+        "message": "A server error field_exception occured. Check server logs for details.",
+        "severity": "CRITICAL",
+        "mids": ["invented-mid-1"],
+        "debug_link": "https://example.invalid/debug",
+        "code": 1675030,
+        "api_error_code": -1,
+        "summary": "Query Error",
+        "description": "Error performing query.",
+        "description_html": null,
+        "description_raw": "Error performing query.",
+        "is_silent": false,
+        "is_transient": false,
+        "is_not_critical": false,
+        "requires_reauth": false,
+        "allow_user_retry": false,
+        "debug_info": null,
+        "query_path": null,
+        "fbtrace_id": "InventedTraceId0",
+        "www_request_id": "invented-request-id",
+        "path": ["get_slide_mailbox_for_iris_subscription"]
+      }
+    ],
+    "extensions": {
+      "server_metadata": {
+        "request_start_time_ms": 1700000000000,
+        "time_at_flush_ms": 1700000000100
+      },
+      "is_final": true
+    }
+  }
+}

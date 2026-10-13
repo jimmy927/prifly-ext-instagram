@@ -10,7 +10,7 @@ afterEach(async () => {
 });
 
 const NEW_TOKENS = {
-  version: "2026-10-a",
+  version: "2026-10-b",
   fb_dtsg: "NAcFreshDtsg",
   lsd: "AVqFreshLsd",
   jazoest: "25022",
@@ -68,7 +68,7 @@ test("a stale doc id reads the page again once and asks again with the new ones"
     before: (helper) => {
       helper.replyOnce("PolarisDirectInboxQuery", "stale-doc");
       helper.answerOnce("tokens", {
-        version: "2026-10-a",
+        version: "2026-10-b",
         fb_dtsg: "NAcTestDtsgToken",
         lsd: "AVqTestLsd",
         jazoest: "25011",
@@ -110,7 +110,7 @@ test("if the doc id is still stale after the refresh it says so and does not loo
 
 test("tokens the page cannot give are an unreadable answer, not a crash", async () => {
   h = await start({
-    before: (helper) => helper.answer("tokens", { version: "2026-10-a", fb_dtsg: "", lsd: "" }),
+    before: (helper) => helper.answer("tokens", { version: "2026-10-b", fb_dtsg: "", lsd: "" }),
   });
   expect(h.helper.fetches()).toEqual([]);
   expect(h.instagram.lastError).toContain("tokens this plugin cannot read");
@@ -128,7 +128,7 @@ test("a reply that is not in a shape the plugin knows is unreadable, and names t
       }),
   });
   expect(h.instagram.lastError).toContain("not in a shape this plugin can read");
-  expect(h.instagram.lastError).toContain("2026-10-a");
+  expect(h.instagram.lastError).toContain("2026-10-b");
   expect(h.instagram.state.readAt).toBe(0);
 });
 

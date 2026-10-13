@@ -1,6 +1,7 @@
 # What the plugin assumes about Instagram
 
-Page version `2026-10-a` (`PAGE_VERSION` in `page.ts`). Everything below is **UNVERIFIED**: it was
+Page version `2026-10-b` (`PAGE_VERSION` in `page.ts`). Everything below is **UNVERIFIED** except what
+the live-capture section next says: it was
 written from research (mautrix-meta `pkg/instameow` and `pkg/messagix`, instaloader, yt-dlp, read at their
 2026-10 heads), not from a live page. The replies in `test/fixtures/replies/` and the page results in
 `test/fixtures/pages/` are invented to match these guesses, so the unit tests pass whether or not the
@@ -15,6 +16,47 @@ Suggested live check, in this order, each recorded as a scrubbed fixture:
 3. One `thread(id)` the reader names, with a picture and a shared post, and its older page.
 4. `me`, `posts`, `media`, `comments`, `childComments`.
 5. No live send unless the reader names the thread and the text.
+
+## Live capture of 2026-10-13 (page code `2026-10-a`)
+
+The first live read on a signed-in tab kept Instagram's raw answer to `PolarisDirectInboxQuery`
+(`debug.ts`). What it showed:
+
+- **Verified: the doc id read from the page works.** The request used `27909866362025854`, not the
+  fallback above, so `require("<Name>$Parameters").params.id` (`tokensCode`) gave a current id and
+  Instagram accepted it as a query (it was not `doc-stale`).
+- **Verified: the answer was HTTP 200, `content-type: text/javascript`, a GraphQL error, not a new
+  success shape.** `data.get_slide_mailbox_for_iris_subscription` was `null` and `errors[0]` was a
+  `CRITICAL` "A server error field_exception occured", `summary: "Query Error"`, `code: 1675030`,
+  `api_error_code: -1`, `requires_reauth: false`, `is_transient: false`, `path:
+  ["get_slide_mailbox_for_iris_subscription"]`, beside `extensions.server_metadata`.
+- **Likely cause (not yet confirmed): the empty `device_id_for_iris_subscription`.** The request sent
+  `""`; mautrix-meta (`GetMailbox`, `MakeMailboxRequest`) sends the page's `IGDMqttWebDeviceID.clientId`
+  (falling back to `MqttWebDeviceID.clientId`; `pkg/messagix/configs.go`, `types/configs.go`). The relay
+  provider variables already matched mautrix.
+
+What changed in page code `2026-10-b`:
+
+- `tokensCode` also returns `deviceId`: `require("IGDMqttWebDeviceID").clientId`, then
+  `require("MqttWebDeviceID").clientId`, then the inline JSON `"IGDMqttWebDeviceID",[],{"clientId":"…"`,
+  then the same for `MqttWebDeviceID`; `""` when none is found. It is kept with the tokens and sent as
+  `device_id_for_iris_subscription`.
+- A GraphQL answer with an `errors` array and no usable `data` is `server-error` in `classify`, said as
+  "Instagram refused <Name>: <summary> (<code> at <path>)" with the raw answer kept like an unreadable
+  one. `requires_reauth: true` is `signed-out`; a persisted-query / doc-not-found message is still
+  `doc-stale` (checked first).
+- When `PolarisDirectInboxQuery` is refused that way, the first page is read once through
+  `IGDThreadListOffMsysPaginationQuery` (primary, no cursor, the viewer's fbid if a past read showed it,
+  else `""`). One fallback per poll, never a loop.
+
+Still **unverified**:
+
+- That the device id (all four ways of reading it) exists on a real page, and that sending it makes
+  `PolarisDirectInboxQuery` answer with the mailbox. Read `debug/` and the tokens after the next run.
+- That `IGDThreadListOffMsysPaginationQuery` with an empty `id` (the viewer's fbid is unknown on a first
+  read that never succeeded) and `folder: ""` returns the primary inbox.
+- Everything in sections 1, 2 (other than the doc id), 4 to 8 that is not listed above, including every
+  parser of a success reply, which has never met a real one.
 
 ## 1. The probe (`pageProbe`)
 
@@ -32,6 +74,7 @@ Suggested live check, in this order, each recorded as a scrubbed fixture:
 | `require("DTSGInitialData").token` is `fb_dtsg`; else `"DTSGInitialData",[],{"token":"…"}` or `"dtsg":{"token":"…"}` is in a `script[type="application/json"]` | Compare with the `fb_dtsg` field of a request the page itself sends (Network tab) |
 | `require("LSD").token` is `lsd`; else `"LSD",[],{"token":"…"}` is inline | Same, `lsd` field and `x-fb-lsd` header |
 | `jazoest` is `"2"` followed by the sum of the char codes of `fb_dtsg` | Same, `jazoest` field |
+| `require("IGDMqttWebDeviceID").clientId`, else `require("MqttWebDeviceID").clientId`, else the inline `"IGDMqttWebDeviceID",[],{"clientId":"…"` / `"MqttWebDeviceID",…` is `deviceId`, sent as `device_id_for_iris_subscription` | Compare with the same field of the page's own `PolarisDirectInboxQuery` request |
 | `csrftoken` and `ds_user_id` are readable cookies | `document.cookie`; the fetch also returns both with `cookies: ["csrftoken", "ds_user_id"]` and the plugin keeps the newest |
 | `require("<FriendlyName>$Parameters").params.id` is the current doc id for each query name we use (`DOC_NAMES` in `web.ts`) | Compare with the `doc_id` of the page's own request for that name; if the module name is different, `docIds` stays empty and `web.ts`'s constants are used |
 
@@ -110,6 +153,7 @@ Derived, and so also guesses:
 | `signed-out` | `/accounts/login` in the final URL, or `login_required` in the body | Note a redirect to `/accounts/login/` must stay inside `helper.sites` |
 | `action-block` | `feedback_required` in the body | |
 | `doc-stale` | an `errors` / `error` key plus words about a persisted query or a doc id not found, or 1357004 | Check the real wording |
+| `server-error` | a JSON body with a non-empty `errors` array and no non-null value in `data` (live: the inbox's `field_exception`); `requires_reauth: true` in the first error makes it `signed-out` instead | Seen live once (2026-10-13); the message carries the first error's `summary`, `code` and `path` |
 | `failed` | any other status 400 or above | |
 
 The rules are checked in that order, so a 429 whose body also says `feedback_required` is a rate limit.
@@ -141,7 +185,8 @@ Either of the first two stops reading (one hour; completely); `signed-out` shows
 
 ## Raw answers kept on a failure (`debug.ts`)
 
-When an answer cannot be read (`unreadable`: not JSON, or not the shape the parser knows), the plugin
+When an answer cannot be read (`unreadable`: not JSON, or not the shape the parser knows) or is a
+GraphQL error with no data (`server-error`), the plugin
 writes it to `<api.folder>/debug/<name>.json`, where `<name>` is the GraphQL friendly name or, for REST,
 the request path as a slug (`api-v1-feed-user-1001`). Only the last failure per name is kept. The file
 holds `{ at, url, status, friendlyName, docId, pageVersion, headers, body }`: the response headers

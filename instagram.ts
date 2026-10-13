@@ -237,7 +237,13 @@ export class Instagram {
       if (!probe.ok) return this.failRead(probe);
       if (probe.value.state !== "signed-in") return;
     }
-    const first = await this.web.call(recipes.inbox());
+    let first = await this.web.call(recipes.inbox());
+    if (!first.ok && first.kind === "server-error") {
+      // Instagram refused the inbox query: the first page is read once the way the later pages are.
+      this.api.log("inbox_fallback", { message: first.message.slice(0, 200) });
+      const fallback = await this.web.call(recipes.inbox("", { viewerFbid: this.viewerFbid() }));
+      if (fallback.ok) first = fallback;
+    }
     if (!first.ok) return this.failRead(first);
     let requests = this.state.threads.filter((row) => row.folder === "requests");
     if (this.readRequests() && withRequests) {

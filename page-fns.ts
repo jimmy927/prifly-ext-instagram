@@ -75,8 +75,8 @@ export function pageProbe(win: PageWindow, doc: PageDocument, args: ProbeArgs) {
 }
 
 /**
- * `{version, fb_dtsg, lsd, jazoest, csrf, userId, docIds: {friendlyName: id}}`: the tokens the
- * GraphQL form carries, the cookies that are readable, and the doc ids this page itself uses.
+ * `{version, fb_dtsg, lsd, deviceId, jazoest, csrf, userId, docIds: {friendlyName: id}}`: the tokens
+ * the GraphQL form carries, the page's MQTT web device id (the inbox query sends it), the cookies that are readable, and the doc ids this page itself uses.
  */
 export function pageTokens(win: PageWindow, doc: PageDocument, args: TokensArgs) {
   const tokenOf = (name: string): string => {
@@ -93,6 +93,15 @@ export function pageTokens(win: PageWindow, doc: PageDocument, args: TokensArgs)
     scan(/"DTSGInitialData",\[\],\{"token":"([^"]+)"/) ||
     scan(/"dtsg":\{"token":"([^"]+)"/);
   const lsd = tokenOf("LSD") || scan(/"LSD",\[\],\{"token":"([^"]+)"/);
+  const clientOf = (name: string): string => {
+    const found = pageNeed(win, name) as { clientId?: unknown } | null;
+    return typeof found?.clientId === "string" ? found.clientId : "";
+  };
+  const deviceId =
+    clientOf("IGDMqttWebDeviceID") ||
+    clientOf("MqttWebDeviceID") ||
+    scan(/"IGDMqttWebDeviceID",\[\],\{"clientId":"([^"]+)"/) ||
+    scan(/"MqttWebDeviceID",\[\],\{"clientId":"([^"]+)"/);
   let sum = 0;
   for (let i = 0; i < fbDtsg.length; i++) sum += fbDtsg.charCodeAt(i);
   const docIds: Record<string, string> = {};
@@ -105,6 +114,7 @@ export function pageTokens(win: PageWindow, doc: PageDocument, args: TokensArgs)
     version: args.version,
     fb_dtsg: fbDtsg,
     lsd,
+    deviceId,
     jazoest: fbDtsg === "" ? "" : `2${sum}`,
     csrf: pageCookie(doc, "csrftoken"),
     userId: pageCookie(doc, "ds_user_id"),

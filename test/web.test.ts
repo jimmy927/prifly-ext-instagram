@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import * as recipes from "../web";
-import { type Classification, type Creds, classify, FALLBACK_DOC_IDS } from "../web";
+import {
+  type Classification,
+  type Creds,
+  classify,
+  FALLBACK_DOC_IDS,
+  type GraphqlError,
+  graphqlError,
+  refusedMessage,
+} from "../web";
 import { loadReply } from "./fake-helper";
 
 function fromFixture(name: string): Classification {
@@ -14,6 +22,7 @@ const CREDS: Creds = {
   userId: "1001",
   fbDtsg: "dtsg-1",
   lsd: "lsd-1",
+  deviceId: "device-1",
   jazoest: "2999",
   docIds: {},
 };
@@ -26,6 +35,39 @@ test("classify tells every kind of answer apart", () => {
   expect(fromFixture("checkpoint-required")).toBe("checkpoint");
   expect(fromFixture("stale-doc")).toBe("doc-stale");
   expect(fromFixture("signed-out")).toBe("signed-out");
+  expect(fromFixture("inbox-server-error")).toBe("server-error");
+});
+
+test("a GraphQL error with no data is said as what Instagram said", () => {
+  const body = JSON.stringify(loadReply("inbox-server-error").body);
+  const error = graphqlError(body);
+  expect(error).toMatchObject({
+    summary: "Query Error",
+    code: "1675030",
+    path: "get_slide_mailbox_for_iris_subscription",
+    requiresReauth: false,
+  });
+  expect(refusedMessage("PolarisDirectInboxQuery", error as GraphqlError)).toBe(
+    "Instagram refused PolarisDirectInboxQuery: Query Error (1675030 at get_slide_mailbox_for_iris_subscription)",
+  );
+  const api = "https://www.instagram.com/api/graphql";
+  const reauth = body.replace('"requires_reauth":false', '"requires_reauth":true');
+  expect(classify({ status: 200, url: api, body: reauth })).toBe("signed-out");
+  // Errors beside usable data are not a refusal; a doc-not-found stays doc-stale.
+  const partial = '{"data":{"x":{"id":"1"}},"errors":[{"summary":"Partial"}]}';
+  expect(classify({ status: 200, url: api, body: partial })).toBe("ok");
+  const stale = JSON.stringify(loadReply("stale-doc").body);
+  expect(classify({ status: 200, url: api, body: stale })).toBe("doc-stale");
+});
+
+test("the inbox query sends the page's device id", () => {
+  const variables = (deviceId: string) =>
+    JSON.parse(
+      new URLSearchParams(recipes.inbox().build({ ...CREDS, deviceId }).body).get("variables") ??
+        "",
+    );
+  expect(variables("device-1")).toMatchObject({ device_id_for_iris_subscription: "device-1" });
+  expect(variables("")).toMatchObject({ device_id_for_iris_subscription: "" });
 });
 
 test("classify reads the address and the body, not only the status", () => {

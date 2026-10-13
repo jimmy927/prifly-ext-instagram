@@ -6,6 +6,7 @@
  *  - signed-out: forget the tokens, and the plugin shows the sign-in row.
  *  - checkpoint: stop everything until the reader picks "Read again now".
  *  - rate-limited / action-block: pause for one hour.
+ *  - server-error: a GraphQL error with no data; said as what Instagram said, the raw answer kept.
  *  - doc-stale: forget the tokens and doc ids, read them again from the page, and ask once more.
  *
  * It never reads the cookie jar in bulk: only `csrftoken` and `ds_user_id` come back with a fetch.
@@ -19,7 +20,7 @@ import { parseBody } from "./parse";
 import { type Probe, parseProbe, parseTokens } from "./parse-page";
 import type { Access } from "./problem";
 import type { PauseReason, State } from "./state";
-import { type Creds, classify, type Recipe } from "./web";
+import { type Creds, classify, graphqlError, type Recipe, refusedMessage } from "./web";
 
 export const HOUR_MS = 60 * 60_000;
 
@@ -29,6 +30,7 @@ export type WhyNot =
   | "checkpoint"
   | "signed-out"
   | "doc-stale"
+  | "server-error"
   | "unreadable"
   | "failed";
 export type Read<T> = { ok: true; value: T } | { ok: false; kind: WhyNot; message: string };
@@ -173,7 +175,22 @@ export class Web {
     }
     const kind = classify(reply);
     if (kind === "ok") return await this.read(recipe, request, reply);
+    if (kind === "server-error") return await this.refused(recipe, request, reply);
     return await this.refuse(kind, recipe.name, reply.status);
+  }
+
+  /** A GraphQL error with no data: said as what Instagram said, with the raw answer kept. */
+  private async refused<T>(
+    recipe: Recipe<T>,
+    request: HelperFetchRequest,
+    reply: Fetched,
+  ): Promise<Read<T>> {
+    const error = graphqlError(reply.body);
+    const message =
+      error === null ? `Instagram refused ${recipe.name}` : refusedMessage(recipe.name, error);
+    const kept = await this.keep(recipe, request, reply);
+    const where = kept === null ? "" : ` The raw answer is in ${kept}.`;
+    return { ok: false, kind: "server-error", message: `${message}.${where}` };
   }
 
   private async read<T>(

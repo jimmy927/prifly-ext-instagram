@@ -1,7 +1,7 @@
 {
-  "probe": { "version": "2026-10-a", "state": "signed-out", "username": "", "userId": "" },
+  "probe": { "version": "2026-10-b", "state": "signed-out", "username": "", "userId": "" },
   "tokens": {
-    "version": "2026-10-a",
+    "version": "2026-10-b",
     "fb_dtsg": "NAcLoggedOutDtsg",
     "lsd": "AVqLoggedOutLsd",
     "jazoest": "25011",

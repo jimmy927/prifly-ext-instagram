@@ -11,6 +11,7 @@
 
 import type { HelperFetchRequest } from "@prifly/extension-api";
 import type { Comment, Comments, Folder, Inbox, Me, Media, Posts, Sent, ThreadPage } from "./parse";
+import { parseBody } from "./parse";
 import { parseInbox, parseSent, parseThread } from "./parse-dm";
 import { parseChildComments, parseComments, parseMe, parseMedia, parsePosts } from "./parse-rest";
 
@@ -42,6 +43,8 @@ export type Creds = {
   userId: string;
   fbDtsg: string;
   lsd: string;
+  /** The page's MQTT web device id; "" when the page code could not read one. */
+  deviceId: string;
   jazoest: string;
   docIds: Record<string, string>;
 };
@@ -83,7 +86,7 @@ function rest<T>(name: string, path: string, parse: (body: unknown) => T | null)
 
 function graphql<T>(
   name: DocName,
-  variables: Record<string, unknown>,
+  variables: Record<string, unknown> | ((creds: Creds) => Record<string, unknown>),
   parse: (body: unknown) => T | null,
   retry: "safe" | "never",
 ): Recipe<T> {
@@ -97,7 +100,7 @@ function graphql<T>(
         fb_api_caller_class: "RelayModern",
         fb_api_req_friendly_name: name,
         server_timestamps: "true",
-        variables: JSON.stringify(variables),
+        variables: JSON.stringify(typeof variables === "function" ? variables(creds) : variables),
         doc_id: creds.docIds[name] ?? FALLBACK_DOC_IDS[name],
         fb_dtsg: creds.fbDtsg,
         jazoest: creds.jazoest,
@@ -170,11 +173,11 @@ export function inbox(
   if (cursor === undefined && folder === "primary") {
     return graphql(
       "PolarisDirectInboxQuery",
-      {
-        device_id_for_iris_subscription: "",
+      (creds) => ({
+        device_id_for_iris_subscription: creds.deviceId,
         __relay_internal__pv__IGDIsProfessionalAccountGKrelayprovider: false,
         ...RELAY_PROVIDERS,
-      },
+      }),
       (body) => parseInbox(body, "primary"),
       "safe",
     );
@@ -267,6 +270,7 @@ export type Classification =
   | "action-block"
   | "rate-limited"
   | "doc-stale"
+  | "server-error"
   | "failed";
 
 export type Reply = { status: number; url: string; body: string };
@@ -295,5 +299,53 @@ export function classify(reply: Reply): Classification {
   if (LOGIN_PATH.test(path) || /login_required/.test(body)) return "signed-out";
   if (/feedback_required/.test(body)) return "action-block";
   if (/"errors?"/.test(body) && STALE.test(body)) return "doc-stale";
+  const refused = graphqlError(body);
+  if (refused !== null) return refused.requiresReauth ? "signed-out" : "server-error";
   return reply.status >= 400 ? "failed" : "ok";
+}
+
+/** The first error of a GraphQL answer that has `errors` and nothing usable in `data`. */
+export type GraphqlError = {
+  summary: string;
+  code: string;
+  path: string;
+  message: string;
+  requiresReauth: boolean;
+};
+
+function plain(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+/** Null unless the body is a GraphQL answer with an `errors` array and no usable data. */
+export function graphqlError(body: string): GraphqlError | null {
+  const json = plain(parseBody(body));
+  const errors = json?.["errors"];
+  if (json === null || !Array.isArray(errors) || errors.length === 0) return null;
+  const data = plain(json["data"]);
+  if (data !== null && Object.values(data).some((value) => value !== null && value !== undefined)) {
+    return null;
+  }
+  const first = plain(errors[0]) ?? {};
+  const path = Array.isArray(first["path"]) ? first["path"].map(text).join(".") : "";
+  return {
+    summary: text(first["summary"]),
+    code: text(first["code"]),
+    path,
+    message: text(first["message"]),
+    requiresReauth: first["requires_reauth"] === true,
+  };
+}
+
+/** "Instagram refused PolarisDirectInboxQuery: Query Error (1675030 at get_slide_mailbox_...)". */
+export function refusedMessage(name: string, error: GraphqlError): string {
+  const what = error.summary || error.message.slice(0, 80) || "an error";
+  const where = [error.code, error.path === "" ? "" : `at ${error.path}`].filter(Boolean).join(" ");
+  return `Instagram refused ${name}: ${what}${where === "" ? "" : ` (${where})`}`;
 }

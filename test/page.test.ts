@@ -116,11 +116,39 @@ test("without window.require the tokens are found in the page's inline JSON", as
   expect(String(out["jazoest"]).startsWith("2")).toBe(true);
 });
 
+const DEVICE =
+  '{"define":[["MqttWebDeviceID",[],{"clientId":"mqtt-device"},1],["IGDMqttWebDeviceID",[],{"clientId":"igd-device"},2]]}';
+
+test("the device id comes from the page's modules, the Instagram one first", async () => {
+  const both = await run(tokensCode(), {
+    cookie: SIGNED_IN,
+    modules: { IGDMqttWebDeviceID: { clientId: "igd-device" }, MqttWebDeviceID: { clientId: "m" } },
+  });
+  expect(both).toMatchObject({ deviceId: "igd-device" });
+  const plain = await run(tokensCode(), {
+    cookie: SIGNED_IN,
+    modules: { MqttWebDeviceID: { clientId: "mqtt-device" } },
+  });
+  expect(plain).toMatchObject({ deviceId: "mqtt-device" });
+});
+
+test("without window.require the device id is found in the inline config, the Instagram one first", async () => {
+  const both = await run(tokensCode(), { cookie: SIGNED_IN, noRequire: true, scripts: [DEVICE] });
+  expect(both).toMatchObject({ deviceId: "igd-device" });
+  const plain = await run(tokensCode(), {
+    cookie: SIGNED_IN,
+    noRequire: true,
+    scripts: ['{"define":[["MqttWebDeviceID",[],{"clientId":"mqtt-device"},1]]}'],
+  });
+  expect(plain).toMatchObject({ deviceId: "mqtt-device" });
+});
+
 test("tokens that cannot be found come back empty rather than throwing", async () => {
   const out = await run(tokensCode(), { noRequire: true });
   expect(out).toMatchObject({
     fb_dtsg: "",
     lsd: "",
+    deviceId: "",
     jazoest: "",
     csrf: "",
     userId: "",

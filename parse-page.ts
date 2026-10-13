@@ -8,6 +8,8 @@ export type Probe = { state: ProbeState; username: string; userId: string };
 export type Tokens = {
   fbDtsg: string;
   lsd: string;
+  /** The page's MQTT web device id, "" when the page did not show one. */
+  deviceId: string;
   jazoest: string;
   csrf: string;
   userId: string;
@@ -28,6 +30,7 @@ export function parseProbe(value: unknown): Probe | null {
 const TokensShape = z.object({
   fb_dtsg: str,
   lsd: str,
+  deviceId: str,
   jazoest: str,
   csrf: str,
   userId: str,
@@ -49,7 +52,7 @@ const TokensShape = z.object({
 export function parseTokens(value: unknown): Tokens | null {
   const found = TokensShape.safeParse(value);
   if (!found.success) return null;
-  const { fb_dtsg, lsd, jazoest, csrf, userId, docIds } = found.data;
+  const { fb_dtsg, lsd, deviceId, jazoest, csrf, userId, docIds } = found.data;
   if (fb_dtsg === "" || lsd === "") return null;
-  return { fbDtsg: fb_dtsg, lsd, jazoest, csrf, userId, docIds };
+  return { fbDtsg: fb_dtsg, lsd, deviceId, jazoest, csrf, userId, docIds };
 }

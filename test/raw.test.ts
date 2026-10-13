@@ -41,7 +41,7 @@ test("a reply in an unknown shape is kept with what is needed to fix the parser"
   expect(file["url"]).toBe(API);
   expect(file["friendlyName"]).toBe("PolarisDirectInboxQuery");
   expect(file["docId"]).toBe("27262915580045003");
-  expect(file["pageVersion"]).toBe("2026-10-a");
+  expect(file["pageVersion"]).toBe("2026-10-b");
   expect(typeof file["at"]).toBe("number");
   expect(file["headers"]).toEqual({ "content-type": "application/json", "x-test": "yes" });
   expect(JSON.parse(String(file["body"]))).toEqual({ data: { something_new: {} } });
