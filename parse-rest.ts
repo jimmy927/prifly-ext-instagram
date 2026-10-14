@@ -1,5 +1,5 @@
 /**
- * The REST replies of the web client's `/api/v1`: the reader's profile, their posts, one media item,
+ * The REST replies of the web client's `/api/v1`: a profile with its counts, the reader's posts,
  * comments and the replies under a comment. Field paths from instaloader and yt-dlp, UNVERIFIED live.
  */
 
@@ -10,8 +10,8 @@ import {
   count,
   dig,
   type Me,
-  type Media,
   maybe,
+  type Post,
   type Posts,
   str,
   tolerantList,
@@ -30,23 +30,44 @@ const RestMedia = z.object({
   comment_count: count,
   image_versions2: Candidates,
   carousel_media: tolerantList(z.object({ image_versions2: Candidates })),
-  user: maybe(RestUser),
 });
 type RawMedia = z.infer<typeof RestMedia>;
 
+/** A count that may be missing: then null, never 0. */
+const maybeCount = z
+  .union([z.number(), z.string().regex(/^[0-9]+$/)])
+  .transform((value) => Number(value))
+  .nullish()
+  .catch(undefined);
+const RestProfile = RestUser.extend({
+  follower_count: maybeCount,
+  following_count: maybeCount,
+  media_count: maybeCount,
+});
+
+/** `GET /api/v1/users/<id>/info/`: `user`. */
 export function parseMe(body: unknown): Me | null {
-  const found = RestUser.safeParse(dig(body, "user"));
+  const found = RestProfile.safeParse(dig(body, "user"));
   if (!found.success) return null;
-  const id = found.data.pk || found.data.id;
-  return id === "" ? null : { id, username: found.data.username, name: found.data.full_name };
+  const user = found.data;
+  const id = user.pk || user.id;
+  if (id === "") return null;
+  return {
+    id,
+    username: user.username,
+    name: user.full_name,
+    followers: user.follower_count ?? null,
+    following: user.following_count ?? null,
+    posts: user.media_count ?? null,
+  };
 }
 
-function kindOf(raw: RawMedia): Media["kind"] {
+function kindOf(raw: RawMedia): Post["kind"] {
   if (raw.carousel_media.length > 0) return "carousel";
   return raw.media_type === 2 ? "video" : "photo";
 }
 
-function mediaOf(raw: RawMedia): Media | null {
+function mediaOf(raw: RawMedia): Post | null {
   const id = raw.pk || raw.id.split("_")[0] || "";
   if (id === "") return null;
   return {
@@ -60,7 +81,6 @@ function mediaOf(raw: RawMedia): Media | null {
     comments: raw.comment_count,
     image: raw.image_versions2?.candidates[0]?.url ?? "",
     parts: raw.carousel_media.length,
-    by: raw.user?.username ?? "",
   };
 }
 
@@ -73,12 +93,6 @@ export function parsePosts(body: unknown): Posts | null {
     .flatMap((raw) => mediaOf(raw) ?? []);
   const next = str.parse(dig(body, "next_max_id"));
   return { posts, next: dig(body, "more_available") === true && next !== "" ? next : null };
-}
-
-/** `GET /api/v1/media/<id>/info/`: `items[0]`. */
-export function parseMedia(body: unknown): Media | null {
-  const first = tolerantList(RestMedia).parse(dig(body, "items") ?? [])[0];
-  return first === undefined ? null : mediaOf(first);
 }
 
 const RestComment = z.object({

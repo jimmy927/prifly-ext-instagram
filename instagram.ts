@@ -1,18 +1,21 @@
 /**
- * The plugin's core: what it knows of the reader's Instagram, how it reads it through the Helper, and
- * when. The state is kept in `state.json`; reads are fetches paced by the Helper; the poll loop wakes
- * only while the Helper is connected with user scripts on, reads the first page of the inbox and
- * nothing else in the background, and stops for an hour when Instagram says to slow down and fully on
- * a checkpoint. Threads, posts and comments are read on demand only, and a tool's read this young is
- * answered from the cache.
+ * The plugin's core: what it knows of the reader's Instagram, how it reads it through the Helper, the
+ * status line, and the one gate every write goes through. The state is kept in `state.json`.
+ *
+ * Nothing is read in the background but the status line: the first inbox page and the reader's own
+ * profile, at most every 15 minutes, only while the Helper is connected. Threads, posts, comments and
+ * profiles are read when a tool asks, and a tool's read this young is answered from the cache. A
+ * checkpoint stops everything until the reader says they answered it; a 429 or `feedback_required`
+ * pauses everything for an hour.
  */
 
 import type { ExtensionApi } from "@prifly/extension-api";
 import type { Helper } from "./helper";
-import type { Comment, Media, Message, Post, ThreadRow } from "./parse";
+import type { Comment, Me, Message, Post, ThreadRow } from "./parse";
 import { type Problem, problemOf, whyNot } from "./problem";
 import { type Read, Web } from "./session";
 import { type State, saveState } from "./state";
+import { connectedLine, notConnectedLine } from "./status";
 import type { Recipe } from "./web";
 import * as recipes from "./web";
 
@@ -28,23 +31,23 @@ export const realClock: Clock = {
 
 /** A read this young answers a tool without going to the browser. */
 export const CACHE_MS = 120_000;
-/** After two failed polls in a row the next one waits this long. */
-export const FAIL_BACKOFF_MS = 30 * 60_000;
-/** A reply is sent at most this often. */
-export const SEND_GAP_MS = 60_000;
+/** The status line's counts are read at most this often. */
+export const STATUS_EVERY_MS = 15 * 60_000;
+/** A write (a DM, a comment, a post, an API call that changes something) goes out at most this often. */
+export const WRITE_GAP_MS = 60_000;
 const MOST_PAGES = 3;
 const MOST_CHILD_READS = 5;
 const MOST_PICTURE_BASE64 = 8_000_000;
 const CDN = /^https:\/\/[^/]+\.(cdninstagram\.com|fbcdn\.net)\//;
 
-export type Hooks = { changed(): void };
 export type ThreadRead = { name: string; messages: Message[] };
 export type PictureBytes = { mediaType: string; base64: string };
-export type SendOutcome =
-  | { state: "sent"; messageId: string }
-  | { state: "not-sent"; reason: string }
+export type WriteOutcome<T> =
+  | { state: "done"; value: T }
+  | { state: "not-done"; reason: string }
   | { state: "unknown" };
 
+/** Failures that provably came before the request left, or an HTTP error answer: nothing went out. */
 const NEVER_SENT: readonly string[] = [
   "paused",
   "checkpoint",
@@ -56,21 +59,24 @@ const NEVER_SENT: readonly string[] = [
   "no-user-scripts",
   "refused",
 ];
-const QUIET: readonly string[] = ["signed-out", "checkpoint", "paused"];
+
+/** What the last status read found, so the line can be said again without reading. */
+type StatusRead =
+  | { ok: true; followers: number | null; unread: number }
+  | { ok: false; why: string };
 
 export class Instagram {
   lastError = "";
-  showIgnored = false;
-  private failures = 0;
-  private lastTry = 0;
-  private polls = 0;
-  private running: Promise<void> | null = null;
-  private ticking: Promise<void> | null = null;
+  private inboxRun: Promise<string | null> | null = null;
+  private statusRun: Promise<void> | null = null;
+  private statusReadAt: number | null = null;
+  private lastStatus: StatusRead | null = null;
   private cancel: (() => void) | null = null;
   private stopped = true;
-  private wasReady = false;
   private readonly cache = new Map<string, { at: number; value: unknown }>();
   private readonly seen = new Map<string, ThreadRow>();
+  /** Writes whose answer was lost: the same one is never sent again in this run. */
+  private readonly maybeSent = new Set<string>();
 
   readonly api: ExtensionApi;
   readonly helper: Helper;
@@ -78,39 +84,25 @@ export class Instagram {
   readonly web: Web;
   private readonly clock: Clock;
   private readonly random: () => number;
-  private readonly hooks: Hooks;
 
-  constructor(
-    api: ExtensionApi,
-    helper: Helper,
-    state: State,
-    clock: Clock,
-    random: () => number,
-    hooks: Hooks,
-  ) {
+  constructor(api: ExtensionApi, helper: Helper, state: State, clock: Clock, random: () => number) {
     this.api = api;
     this.helper = helper;
     this.state = state;
     this.clock = clock;
     this.random = random;
-    this.hooks = hooks;
     this.web = new Web({
       api,
       helper,
       state,
       now: () => clock.now(),
       save: () => this.save(),
-      changed: () => hooks.changed(),
+      changed: () => this.showProblem(),
     });
   }
 
   now(): number {
     return this.clock.now();
-  }
-
-  pollMinutes(): number {
-    const value = this.api.settings?.["pollMinutes"];
-    return typeof value === "number" && value >= 0 ? Math.min(value, 1440) : 5;
   }
 
   readRequests(): boolean {
@@ -121,27 +113,32 @@ export class Instagram {
     return this.helper.readiness() === "ready";
   }
 
-  /** Whether a read may go out now: connected, not paused, not stopped by a checkpoint. */
-  private canRead(): boolean {
-    return this.ready() && !this.web.isStopped() && !this.web.isPaused();
-  }
-
-  /** The one thing in the way, or null when DMs can be read. */
+  /** The one thing in the way, or null when Instagram can be reached. */
   problem(): Problem | null {
     const { pausedUntil, checkpoint } = this.state;
     return problemOf(this.helper.readiness(), this.web.access, checkpoint, pausedUntil, this.now());
   }
 
-  /** Starts watching the Helper and polling; the function it returns stops both. */
+  /** Why Instagram cannot be reached now, as an Error; returns when it can. */
+  mustBeReady(): void {
+    const problem = this.problem();
+    if (problem !== null) throw new Error(whyNot(problem));
+  }
+
+  /** As `mustBeReady`, but a signed-out account is looked at again in the tab first (free). */
+  async beReady(): Promise<void> {
+    if (this.problem()?.kind === "sign-in") await this.web.probe();
+    this.mustBeReady();
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The status line.
+
+  /** Starts the status line and watches the Helper; the function it returns stops both. */
   start(): () => void {
     this.stopped = false;
-    this.wasReady = this.ready();
-    this.helper.onStatus(() => this.statusChanged());
-    if (this.canRead() && this.pollMinutes() > 0) {
-      this.ticking = this.refresh(false).catch(() => undefined);
-    } else {
-      this.schedule();
-    }
+    this.helper.onStatus(() => void this.refreshStatus());
+    void this.refreshStatus();
     return () => {
       this.stopped = true;
       this.cancel?.();
@@ -151,91 +148,101 @@ export class Instagram {
 
   /** Resolves when the reads that are running have ended. */
   async settled(): Promise<void> {
-    await this.running;
-    await this.ticking;
+    await this.statusRun;
+    await this.inboxRun;
   }
 
-  settingsChanged(): void {
-    this.schedule();
-    this.hooks.changed();
+  private setStatus(text: string): void {
+    this.api.status?.(text);
   }
 
-  private statusChanged(): void {
-    const ready = this.ready();
-    if (ready && !this.wasReady && this.pollMinutes() > 0 && this.canRead()) {
-      this.ticking = this.refresh(false).catch(() => undefined);
+  /** Says what is in the way on the status line, with no request; nothing when nothing is. */
+  private showProblem(): void {
+    const problem = this.problem();
+    if (problem !== null) this.setStatus(problem.status);
+  }
+
+  /** Says the line again now, and reads its counts when the last read is 15 minutes old. */
+  refreshStatus(): Promise<void> {
+    if (this.statusRun === null) {
+      this.statusRun = this.updateStatus().finally(() => {
+        this.statusRun = null;
+        this.schedule();
+      });
     }
-    this.wasReady = ready;
-    this.hooks.changed();
+    return this.statusRun;
   }
 
-  /** The next poll: `pollMinutes` give or take 30 %, or 30 minutes after two failures in a row. */
+  /** The next status read, 15 minutes after the last one. */
   private schedule(): void {
     this.cancel?.();
     this.cancel = null;
-    const minutes = this.pollMinutes();
-    if (this.stopped || minutes <= 0) return;
-    const delay =
-      this.failures >= 2
-        ? FAIL_BACKOFF_MS
-        : Math.round(minutes * 60_000 * (0.7 + this.random() * 0.6));
-    this.cancel = this.clock.timer(() => {
-      this.ticking = this.tick();
-    }, delay);
+    if (this.stopped) return;
+    // A read that was due but skipped (something in the way) waits a whole interval, never 0.
+    const due = this.statusReadAt === null ? 0 : this.statusReadAt + STATUS_EVERY_MS;
+    const delay = due > this.now() ? due - this.now() : STATUS_EVERY_MS;
+    this.cancel = this.clock.timer(() => void this.refreshStatus(), delay);
   }
 
-  private async tick(): Promise<void> {
-    if (!this.canRead()) return this.schedule();
-    await this.refresh(false).catch(() => undefined);
+  private say(read: StatusRead): void {
+    this.setStatus(
+      read.ok
+        ? connectedLine(this.helper.browser(), read.followers, read.unread)
+        : notConnectedLine(read.why),
+    );
   }
 
-  /** Reads the first page of the inbox again; concurrent callers share one read. */
-  refresh(manual: boolean): Promise<void> {
-    if (this.running === null) {
-      this.running = this.readAll(manual).finally(() => {
-        this.running = null;
-      });
+  private async updateStatus(): Promise<void> {
+    const problem = this.problem();
+    // Signed out is looked at again in the tab on the next read; anything else waits for a change.
+    if (problem !== null && problem.kind !== "sign-in") return this.setStatus(problem.status);
+    const young = this.statusReadAt !== null && this.now() - this.statusReadAt < STATUS_EVERY_MS;
+    if (young && problem !== null) return this.setStatus(problem.status);
+    if (young && this.lastStatus !== null) return this.say(this.lastStatus);
+    if (young) return;
+    this.statusReadAt = this.now();
+    this.lastStatus = await this.readStatus();
+    const after = this.problem();
+    if (after !== null) return this.setStatus(after.status);
+    this.say(this.lastStatus);
+  }
+
+  private async readStatus(): Promise<StatusRead> {
+    const failed = await this.inboxNow(false);
+    if (failed !== null) return { ok: false, why: failed };
+    const me = await this.web.call(recipes.me(this.web.userId()));
+    if (!me.ok) return { ok: false, why: me.message };
+    this.cache.set(`user:${me.value.id}`, { at: this.now(), value: me.value });
+    const unread = this.state.threads.filter((r) => r.folder === "primary" && r.unread).length;
+    return { ok: true, followers: me.value.followers, unread };
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Reads.
+
+  /** Reads the first page of the inbox; concurrent callers share one read. Null, or why it failed. */
+  private inboxNow(withRequests: boolean): Promise<string | null> {
+    if (this.inboxRun === null) {
+      this.inboxRun = this.readInbox(withRequests)
+        .catch((caught: unknown) => (caught instanceof Error ? caught.message : String(caught)))
+        .then((failed) => {
+          this.lastError = failed ?? "";
+          if (failed !== null) this.api.log("read_failed", { message: failed.slice(0, 200) });
+          return failed;
+        })
+        .finally(() => {
+          this.inboxRun = null;
+        });
     }
-    return this.running;
+    return this.inboxRun;
   }
 
-  /** For the chooser: reads when nothing was tried for two minutes. */
-  async ensureFresh(): Promise<void> {
-    // A read that is already running is the one the board waits for, not a second one.
-    await this.running?.catch(() => undefined);
-    if (this.canRead() && this.now() - this.lastTry > CACHE_MS) await this.refresh(false);
-  }
-
-  private async readAll(manual: boolean): Promise<void> {
-    if (manual && this.web.isStopped()) {
-      this.web.clearCheckpoint();
-      await this.save();
-    }
-    if (this.canRead()) {
-      this.lastTry = this.now();
-      this.polls++;
-      try {
-        await this.readInbox(manual || this.polls % 3 === 1);
-      } catch (caught) {
-        this.fail("other", caught instanceof Error ? caught.message : String(caught));
-      }
-    }
-    this.schedule();
-    this.hooks.changed();
-  }
-
-  private fail(kind: string, message: string): void {
-    this.failures++;
-    this.lastError = `${kind}: ${message}`;
-    this.api.log("read_failed", { kind, message: message.slice(0, 200) });
-  }
-
-  private async readInbox(withRequests: boolean): Promise<void> {
+  private async readInbox(withRequests: boolean): Promise<string | null> {
     if (this.web.access !== "signed-in" || !this.web.hasTokens()) {
       // A signed-out or never-read account is only asked in the tab, which costs Instagram nothing.
       const probe = await this.web.probe();
-      if (!probe.ok) return this.failRead(probe);
-      if (probe.value.state !== "signed-in") return;
+      if (!probe.ok) return `${probe.kind}: ${probe.message}`;
+      if (probe.value.state !== "signed-in") return `${probe.value.state}`;
     }
     let first = await this.web.call(recipes.inbox());
     if (!first.ok && first.kind === "server-error") {
@@ -244,9 +251,9 @@ export class Instagram {
       const fallback = await this.web.call(recipes.inbox("", { viewerFbid: this.viewerFbid() }));
       if (fallback.ok) first = fallback;
     }
-    if (!first.ok) return this.failRead(first);
+    if (!first.ok) return `${first.kind}: ${first.message}`;
     let requests = this.state.threads.filter((row) => row.folder === "requests");
-    if (this.readRequests() && withRequests) {
+    if (withRequests) {
       const asked = await this.web.call(
         recipes.inbox("", { folder: "requests", viewerFbid: first.value.viewerFbid }),
       );
@@ -254,24 +261,8 @@ export class Instagram {
     }
     this.state.threads = [...first.value.rows.filter((r) => r.folder === "primary"), ...requests];
     this.state.readAt = this.now();
-    this.failures = 0;
-    this.lastError = "";
     await this.save();
-  }
-
-  private failRead(read: Extract<Read<never>, { ok: false }>): void {
-    if (QUIET.includes(read.kind)) {
-      this.failures = 0;
-      this.lastError = "";
-      return;
-    }
-    this.fail(read.kind, read.message);
-  }
-
-  /** Why Instagram cannot be read now, as an Error; returns when it can. */
-  mustBeReady(): void {
-    const problem = this.problem();
-    if (problem !== null) throw new Error(whyNot(problem));
+    return null;
   }
 
   /** `fn`'s answer, kept for two minutes under `key`. */
@@ -290,12 +281,12 @@ export class Instagram {
 
   /** The conversations for a tool: the cache when under two minutes old, else a read. */
   async list(): Promise<ThreadRow[]> {
-    this.mustBeReady();
+    await this.beReady();
     const fresh = this.state.readAt > 0 && this.now() - this.state.readAt < CACHE_MS;
-    if (!fresh) await this.refresh(false);
+    const failed = fresh ? null : await this.inboxNow(this.readRequests());
     this.mustBeReady();
-    if (this.state.readAt === 0) {
-      throw new Error(`Instagram could not be read: ${this.lastError || "no answer"}.`);
+    if (failed !== null || this.state.readAt === 0) {
+      throw new Error(`Instagram could not be read: ${failed ?? "no answer"}.`);
     }
     return this.state.threads.filter((row) => row.folder === "primary" || this.readRequests());
   }
@@ -335,7 +326,7 @@ export class Instagram {
 
   /** One thread: its newest `max` messages, oldest first, reading older pages while more are needed. */
   async readThread(id: string, max: number): Promise<ThreadRead> {
-    this.mustBeReady();
+    await this.beReady();
     return await this.cached(`thread:${id}:${max}`, async () => {
       const pages = await this.paged(
         "The conversation could not be read",
@@ -351,14 +342,20 @@ export class Instagram {
     });
   }
 
+  /** The signed-in user's id, reading the page's tokens once if they are not in hand. */
+  private async ownId(): Promise<string> {
+    const creds = this.unwrap(await this.web.ensureCreds(), "Instagram could not be read");
+    return creds.userId;
+  }
+
   /** The reader's own newest posts. */
   async readPosts(limit: number): Promise<Post[]> {
-    this.mustBeReady();
+    await this.beReady();
     return await this.cached(`posts:${limit}`, async () => {
-      const creds = this.unwrap(await this.web.ensureCreds(), "Instagram could not be read");
+      const userId = await this.ownId();
       const pages = await this.paged(
         "The posts could not be read",
-        (cursor) => recipes.posts(creds.userId, cursor),
+        (cursor) => recipes.posts(userId, cursor),
         (page) => page.next,
         (all) => all.flatMap((p) => p.posts).length >= limit,
       );
@@ -366,9 +363,18 @@ export class Instagram {
     });
   }
 
+  /** A profile with its counts: the reader's own when `userId` is "". */
+  async readUser(userId: string): Promise<Me> {
+    await this.beReady();
+    const id = userId === "" ? await this.ownId() : userId;
+    return await this.cached(`user:${id}`, async () =>
+      this.unwrap(await this.web.call(recipes.me(id)), "The profile could not be read"),
+    );
+  }
+
   /** A post's comments, newest page first, with the replies of the first few that have any. */
   async readComments(mediaId: string, limit: number): Promise<Comment[]> {
-    this.mustBeReady();
+    await this.beReady();
     return await this.cached(`comments:${mediaId}:${limit}`, async () => {
       const pages = await this.paged(
         "The comments could not be read",
@@ -382,15 +388,6 @@ export class Instagram {
         if (replies.ok) comment.replies = replies.value;
       }
       return shown;
-    });
-  }
-
-  /** One media item (a post a DM shares), or null when it cannot be read. */
-  async readMedia(id: string): Promise<Media | null> {
-    this.mustBeReady();
-    return await this.cached(`media:${id}`, async () => {
-      const read = await this.web.call(recipes.media(id));
-      return read.ok ? read.value : null;
     });
   }
 
@@ -412,63 +409,67 @@ export class Instagram {
     return bodyBase64.length > MOST_PICTURE_BASE64 ? null : { mediaType, base64: bodyBase64 };
   }
 
-  /**
-   * Sends a text now, in the thread named: only ever called from the reader's click. At most one a
-   * minute, and never sent again when the answer is lost.
-   */
-  async sendText(threadId: string, text: string): Promise<SendOutcome> {
-    const wait = this.state.lastSendAt + SEND_GAP_MS - this.now();
+  // -------------------------------------------------------------------------------------------
+  // Writes. A tool asks the reader first (`write-tools.ts`); these only send.
+
+  /** Throws when a write may not go out now: something in the way, too soon, or it may have gone. */
+  mustBeWritable(key: string): void {
+    this.mustBeReady();
+    const wait = this.state.lastWriteAt + WRITE_GAP_MS - this.now();
     if (wait > 0) {
+      throw new Error(
+        `Not done: writes go out one a minute; this one may go in ${Math.ceil(wait / 1000)} s. Nothing was sent.`,
+      );
+    }
+    if (this.maybeSent.has(key)) {
+      throw new Error(
+        "Not done: this exact write was sent before and Instagram's answer was lost, so it may already have gone out. It is never sent again: ask the reader to look in Instagram.",
+      );
+    }
+  }
+
+  /**
+   * Sends one write the reader confirmed: at most one a minute, never sent again when its answer is
+   * lost (`key` names it). `steps` makes the request or requests.
+   */
+  async write<T>(key: string, steps: () => Promise<Read<T>>): Promise<WriteOutcome<T>> {
+    try {
+      this.mustBeWritable(key);
+    } catch (caught) {
       return {
-        state: "not-sent",
-        reason: `replies go out one a minute; try again in ${Math.ceil(wait / 1000)} s`,
+        state: "not-done",
+        reason: caught instanceof Error ? caught.message : String(caught),
       };
     }
-    const problem = this.problem();
-    if (problem !== null) return { state: "not-sent", reason: problem.title };
-    const row = this.row(threadId);
-    const offline = (BigInt(this.now()) << 22n) | BigInt(Math.floor(this.random() * 4_194_304));
-    this.state.lastSendAt = this.now();
+    this.state.lastWriteAt = this.now();
     await this.save();
-    const read = await this.web.call(
-      recipes.send(threadId, row?.userIds ?? [], text, offline.toString()),
-    );
-    if (read.ok) return { state: "sent", messageId: read.value.messageId };
-    // Only a failure that provably came before the request left, or an HTTP error answer, means
-    // nothing went out. A lost answer, a timeout, a dropped connection or a 200 that could not
-    // be read may all hide a message that was sent.
-    if (!NEVER_SENT.includes(read.kind)) return { state: "unknown" };
+    const read = await steps();
+    if (read.ok) return { state: "done", value: read.value };
+    if (!NEVER_SENT.includes(read.kind)) {
+      this.maybeSent.add(key);
+      return { state: "unknown" };
+    }
     // Nothing went out: the minute is not used up.
-    this.state.lastSendAt = 0;
+    this.state.lastWriteAt = 0;
     await this.save();
-    return { state: "not-sent", reason: read.message };
+    return { state: "not-done", reason: read.message };
   }
 
-  /** Brings the Instagram tab to the front. */
-  async openTab(): Promise<string> {
-    const said = await this.helper.openTab();
-    return said.ok
-      ? "Instagram is open in your browser."
-      : `Could not open the tab: ${said.message}`;
+  /** The `offline_threading_id` of a DM: the time shifted left 22 bits and 22 random bits. */
+  offlineId(): string {
+    const random = BigInt(Math.floor(this.random() * 4_194_304));
+    return ((BigInt(this.now()) << 22n) | random).toString();
   }
 
-  knows(sessionId: string): boolean {
-    return (
-      (this.api.session?.(sessionId) ?? null) !== null ||
-      this.api.sessions().some((s) => s.id === sessionId)
-    );
-  }
-
-  /** The linked sessions of a conversation that still exist. */
-  sessionsOf(id: string): string[] {
-    return (this.state.links[id] ?? []).filter((sessionId) => this.knows(sessionId));
+  /** The reader said they answered Instagram's check: reading may start again. */
+  async resume(): Promise<void> {
+    this.web.clearCheckpoint();
+    await this.save();
+    this.statusReadAt = null;
+    await this.refreshStatus();
   }
 
   async save(): Promise<void> {
     await saveState(this.api.folder, this.state);
-  }
-
-  changed(): void {
-    this.hooks.changed();
   }
 }

@@ -1,6 +1,7 @@
 /** The page's tokens and doc ids: read once, kept, used, and read again after a stale answer. */
 
 import { afterEach, expect, test } from "bun:test";
+import { PAGE_VERSION } from "../page";
 import { ADA, type Harness, MIN, start } from "./harness";
 
 let h: Harness | undefined;
@@ -26,7 +27,7 @@ function form(call: { form: Record<string, string> } | undefined): Record<string
 
 test("the tokens are read once and kept across reads", async () => {
   h = await start();
-  await h.clock.advance(5 * MIN, h.settle);
+  await h.clock.advance(15 * MIN, h.settle);
   await h.api.callTool("instagram_thread", { id: ADA });
   await h.api.callTool("instagram_posts", {});
   expect(h.helper.runs("tokens")).toHaveLength(1);
@@ -87,7 +88,7 @@ test("a stale doc id reads the page again once and asks again with the new ones"
   expect(h.instagram.problem()).toBeNull();
   expect(h.api.logs.some((l) => l.event === "doc_stale")).toBe(true);
   // Healed: the new ones are kept for the next reads.
-  await h.clock.advance(5 * MIN, h.settle);
+  await h.clock.advance(15 * MIN, h.settle);
   expect(h.helper.runs("tokens")).toHaveLength(2);
   expect(h.helper.fetches("PolarisDirectInboxQuery")[2]?.form["doc_id"]).toBe("27262915580099999");
 });
@@ -102,8 +103,8 @@ test("if the doc id is still stale after the refresh it says so and does not loo
   expect(h.helper.fetches("PolarisDirectInboxQuery")).toHaveLength(2);
   expect(h.instagram.lastError).toContain("doc-stale");
   expect(h.instagram.state.readAt).toBe(0);
-  // The next poll starts from the page again.
-  await h.clock.advance(5 * MIN, h.settle);
+  // The next status read starts from the page again.
+  await h.clock.advance(15 * MIN, h.settle);
   expect(h.helper.runs("tokens")).toHaveLength(3);
   expect(h.instagram.state.readAt).toBeGreaterThan(0);
 });
@@ -128,7 +129,7 @@ test("a reply that is not in a shape the plugin knows is unreadable, and names t
       }),
   });
   expect(h.instagram.lastError).toContain("not in a shape this plugin can read");
-  expect(h.instagram.lastError).toContain("2026-10-b");
+  expect(h.instagram.lastError).toContain(PAGE_VERSION);
   expect(h.instagram.state.readAt).toBe(0);
 });
 

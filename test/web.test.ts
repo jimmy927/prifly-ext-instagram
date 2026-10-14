@@ -24,6 +24,7 @@ const CREDS: Creds = {
   lsd: "lsd-1",
   deviceId: "device-1",
   jazoest: "2999",
+  ajax: "1028000000",
   docIds: {},
 };
 
@@ -82,6 +83,11 @@ test("classify reads the address and the body, not only the status", () => {
     expect(at(`https://www.instagram.com${path}`)).toBe("checkpoint");
   }
   expect(at(api, { status: 400, body: '{"message":"challenge_required"}' })).toBe("checkpoint");
+  expect(
+    at(api, { status: 400, body: '{"message":"Please confirm it\'s you","status":"fail"}' }),
+  ).toBe("checkpoint");
+  // Only the answer's own message counts: a DM saying the words is not a checkpoint.
+  expect(at(api, { body: '{"data":{"text":"please confirm it is you"}}' })).toBe("ok");
   expect(at(api, { status: 429, body: "" })).toBe("rate-limited");
   expect(at(api, { body: '{"errors":[{"message":"PersistedQueryNotFound"}]}' })).toBe("doc-stale");
   expect(at(api, { body: '{"error":1357004,"errorSummary":"Please reload"}' })).toBe("doc-stale");
@@ -183,7 +189,6 @@ test("the REST recipes ask for the web client's routes with its headers", () => 
   expect(get(recipes.me("1001"))).toBe(`${base}/users/1001/info/`);
   expect(get(recipes.posts("1001"))).toBe(`${base}/feed/user/1001/?count=12&max_id=`);
   expect(get(recipes.posts("1001", "abc"))).toBe(`${base}/feed/user/1001/?count=12&max_id=abc`);
-  expect(get(recipes.media("55"))).toBe(`${base}/media/55/info/`);
   expect(get(recipes.comments("55"))).toBe(`${base}/media/55/comments/?min_id=`);
   expect(get(recipes.comments("55", "m1"))).toBe(`${base}/media/55/comments/?min_id=m1`);
   expect(get(recipes.childComments("55", "66"))).toBe(

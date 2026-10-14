@@ -1,16 +1,17 @@
 {
   "probe": {
-    "version": "2026-10-b",
+    "version": "2026-10-c",
     "state": "signed-in",
     "username": "jimmy_dev",
     "userId": "1001"
   },
   "tokens": {
-    "version": "2026-10-b",
+    "version": "2026-10-c",
     "fb_dtsg": "NAcTestDtsgToken",
     "lsd": "AVqTestLsd",
     "deviceId": "invented-device-id",
     "jazoest": "25011",
+    "ajax": "1028000000",
     "csrf": "csrf-from-page",
     "userId": "1001",
     "docIds": {

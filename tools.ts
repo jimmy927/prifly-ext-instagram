@@ -1,23 +1,31 @@
 /**
- * The tools every session sees as `mcp__prifly__instagram_*`. Reading is on demand and cached for two
- * minutes; `instagram_posts` and `instagram_comments` only read. Sending is never done by a tool:
- * `instagram_reply` stores a draft and puts a chip on the calling session, and only the reader's click
- * on it reaches Instagram.
+ * The reading tools every session sees as `mcp__prifly__instagram_*`. They run at once, through the
+ * Helper's pace (5 s apart, 90 an hour), and a read under two minutes old is answered from the cache.
+ * The writing tools, each asked of the reader on a confirm card first, are in `write-tools.ts`.
  */
 
 import type { ExtensionTool } from "@prifly/extension-api";
-import { createDraft, MAX_TEXT, nameOf } from "./drafts";
-import { short, stamp, transcript } from "./format";
+import { nameOf, short, stamp, transcript } from "./format";
 import type { Instagram } from "./instagram";
-import type { Comment, Post, ThreadRow } from "./parse";
+import type { Comment, Me, Post, ThreadRow } from "./parse";
 import { readAndSave } from "./pictures";
 
-function text(args: Record<string, unknown>, key: string): string {
+export function text(args: Record<string, unknown>, key: string): string {
   const value = args[key];
   if (typeof value !== "string" || value.trim() === "") {
     throw new Error(`${key} must be a non-empty string.`);
   }
   return value;
+}
+
+/** A numeric Instagram id (a media id, a comment id, a user id). */
+export function digits(args: Record<string, unknown>, key: string): string {
+  const value = args[key];
+  const found = typeof value === "number" && Number.isSafeInteger(value) ? String(value) : value;
+  if (typeof found !== "string" || !/^[0-9]{1,30}$/.test(found)) {
+    throw new Error(`${key} must be a numeric Instagram id.`);
+  }
+  return found;
 }
 
 function whole(
@@ -112,31 +120,28 @@ async function comments(ig: Instagram, args: Record<string, unknown>): Promise<s
   ].join("\n");
 }
 
-async function reply(
-  ig: Instagram,
-  args: Record<string, unknown>,
-  session: string,
-): Promise<string> {
-  const id = text(args, "threadId");
-  const body = text(args, "text").trim();
-  if (body.length > MAX_TEXT) throw new Error(`text is longer than ${MAX_TEXT} characters.`);
-  const draft = await createDraft(ig, session, id, body);
-  return `Draft saved for ${draft.name}. NOTHING HAS BEEN SENT: the reader sees a chip "Reply to ${draft.name}" on this session, and only if they click "Send this reply" does the text go to Instagram. You will be told what happened. Do not send it again.`;
+function countOf(value: number | null): string {
+  return value === null ? "unknown" : String(value);
 }
 
-const LIMIT = (max: number, fallback: number) => ({
+async function followers(ig: Instagram, args: Record<string, unknown>): Promise<string> {
+  const userId = args["userId"] === undefined ? "" : digits(args, "userId");
+  const user: Me = await ig.readUser(userId);
+  const who = `@${user.username || user.id}${user.name === "" ? "" : ` (${user.name})`}`;
+  return `${who}, user id ${user.id}: ${countOf(user.followers)} followers, ${countOf(user.following)} following, ${countOf(user.posts)} posts.`;
+}
+
+export const LIMIT = (max: number, fallback: number) => ({
   type: "integer",
   minimum: 1,
   maximum: max,
   description: `At most this many; default ${fallback}.`,
 });
 
-export function instagramTools(current: () => Instagram | null): ExtensionTool[] {
-  const need = (): Instagram => {
-    const found = current();
-    if (found === null) throw new Error("The Instagram plugin is not running.");
-    return found;
-  };
+/** Throws when the plugin is not running. */
+export type Need = () => Instagram;
+
+export function readTools(need: Need): ExtensionTool[] {
   return [
     {
       name: "instagram_inbox",
@@ -170,7 +175,7 @@ export function instagramTools(current: () => Instagram | null): ExtensionTool[]
     {
       name: "instagram_posts",
       description:
-        "Lists the reader's own newest Instagram posts (media id, time, kind, counts, link, caption). Read-only.",
+        "Lists the reader's own newest Instagram posts (media id, time, kind, counts, link, caption).",
       inputSchema: {
         type: "object",
         properties: { limit: LIMIT(36, 12) },
@@ -181,7 +186,7 @@ export function instagramTools(current: () => Instagram | null): ExtensionTool[]
     {
       name: "instagram_comments",
       description:
-        "Reads the comments on one post by media id (from instagram_posts, or a shared post's media id in instagram_thread), with the replies of the first few. Read-only: comments are never answered by a tool.",
+        "Reads the comments on one post by media id (from instagram_posts, or a shared post's media id in instagram_thread), with the replies of the first few. Comment ids here are what instagram_comment_reply answers.",
       inputSchema: {
         type: "object",
         properties: {
@@ -194,28 +199,21 @@ export function instagramTools(current: () => Instagram | null): ExtensionTool[]
       call: (args) => comments(need(), args),
     },
     {
-      name: "instagram_reply",
+      name: "instagram_followers",
       description:
-        'Drafts a reply in an Instagram DM thread (DMs only; comments are not answered). It sends nothing: the reader gets a chip, and only if they click "Send this reply" is the text sent.',
+        "Follower, following and post counts of the reader's own Instagram account, or of another account by its numeric user id.",
       inputSchema: {
         type: "object",
         properties: {
-          threadId: {
+          userId: {
             type: "string",
-            minLength: 1,
-            description: "The thread id from instagram_inbox.",
-          },
-          text: {
-            type: "string",
-            minLength: 1,
-            maxLength: MAX_TEXT,
-            description: "The reply, as the reader would write it.",
+            pattern: "^[0-9]+$",
+            description: "Another account's numeric user id; left out, the reader's own.",
           },
         },
-        required: ["threadId", "text"],
         additionalProperties: false,
       },
-      call: (args, ctx) => reply(need(), args, ctx.session),
+      call: (args) => followers(need(), args),
     },
   ];
 }

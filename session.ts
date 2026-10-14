@@ -3,8 +3,8 @@
  * until Instagram says they are stale or the reader signed out), one request at a time through the
  * Helper, and what each kind of answer does:
  *
- *  - signed-out: forget the tokens, and the plugin shows the sign-in row.
- *  - checkpoint: stop everything until the reader picks "Read again now".
+ *  - signed-out: forget the tokens; tools and the status line say to sign in.
+ *  - checkpoint: stop everything until the reader confirms they answered it (`instagram_resume`).
  *  - rate-limited / action-block: pause for one hour.
  *  - server-error: a GraphQL error with no data; said as what Instagram said, the raw answer kept.
  *  - doc-stale: forget the tokens and doc ids, read them again from the page, and ask once more.
@@ -18,7 +18,7 @@ import type { FailKind, Fetched, Helper } from "./helper";
 import { PAGE_VERSION, probeCode, tokensCode } from "./page";
 import { parseBody } from "./parse";
 import { type Probe, parseProbe, parseTokens } from "./parse-page";
-import type { Access } from "./problem";
+import { type Access, STOP } from "./problem";
 import type { PauseReason, State } from "./state";
 import { type Creds, classify, graphqlError, type Recipe, refusedMessage } from "./web";
 
@@ -63,6 +63,12 @@ export class Web {
     return this.creds !== null;
   }
 
+  /** The token values in hand, to remove from any answer handed back to a session. */
+  secrets(): string[] {
+    const creds = this.creds;
+    return creds === null ? [] : [creds.fbDtsg, creds.lsd, creds.csrf].filter((s) => s.length >= 4);
+  }
+
   isPaused(): boolean {
     return this.deps.state.pausedUntil > this.deps.now();
   }
@@ -82,11 +88,15 @@ export class Web {
       return {
         ok: false,
         kind: "checkpoint",
-        message: "Instagram wants the reader to confirm it is them.",
+        message: `Instagram wants the reader to confirm it is them. ${STOP}`,
       };
     }
     if (this.isPaused()) {
-      return { ok: false, kind: "paused", message: "Instagram paused actions for a while." };
+      return {
+        ok: false,
+        kind: "paused",
+        message: `Instagram paused actions for a while. ${STOP}`,
+      };
     }
     return null;
   }
@@ -174,7 +184,8 @@ export class Web {
       this.creds.userId = reply.cookies["ds_user_id"] || this.creds.userId;
     }
     const kind = classify(reply);
-    if (kind === "ok") return await this.read(recipe, request, reply);
+    const handBack = recipe.anyStatus === true && (kind === "failed" || kind === "server-error");
+    if (kind === "ok" || handBack) return await this.read(recipe, request, reply);
     if (kind === "server-error") return await this.refused(recipe, request, reply);
     return await this.refuse(kind, recipe.name, reply.status);
   }
@@ -198,8 +209,12 @@ export class Web {
     request: HelperFetchRequest,
     reply: Fetched,
   ): Promise<Read<T>> {
-    const json = parseBody(reply.body);
-    const value = json === null ? null : recipe.parse(json);
+    let value: T | null;
+    if (recipe.parseReply !== undefined) value = recipe.parseReply(reply);
+    else {
+      const json = parseBody(reply.body);
+      value = json === null ? null : recipe.parse(json);
+    }
     if (value !== null) return { ok: true, value };
     const message = `Instagram's answer to ${recipe.name} was not in a shape this plugin can read (page code ${PAGE_VERSION}).`;
     const kept = await this.keep(recipe, request, reply);
@@ -257,15 +272,16 @@ export class Web {
       return {
         ok: false,
         kind: "checkpoint",
-        message: "Instagram wants you to confirm it is you.",
+        message: `Instagram wants the reader to confirm it is them (a checkpoint); prifly reads and writes nothing until they do. ${STOP}`,
       };
     }
     if (kind === "rate-limited" || kind === "action-block") {
       await this.stopFor(kind);
+      const said = kind === "action-block" ? "feedback_required" : "HTTP 429";
       return {
         ok: false,
         kind: "paused",
-        message: `Instagram paused actions for a while (${kind}).`,
+        message: `Instagram paused actions on this account (${said}); prifly sends nothing to it for an hour. ${STOP}`,
       };
     }
     if (kind === "doc-stale") {

@@ -1,6 +1,7 @@
 /**
  * A fake of prifly's `api`, for this extension's own tests: everything it is asked to show, log,
- * flag or register is kept to look at, and the Helper is the one the test gives it.
+ * flag, confirm, say on the status line or register is kept to look at, and the Helper is the one the
+ * test gives it. The confirm card answers what `confirms` says (Confirm unless told otherwise).
  *
  *     const fake = fakeApi({ helper: fakeHelper().helper });
  *     await activate(fake.api);
@@ -8,6 +9,7 @@
  */
 
 import type {
+  ConfirmSpec,
   Decoration,
   ExtensionApi,
   ExtensionHelperApi,
@@ -36,6 +38,12 @@ export type FakeApi = {
   logs: { event: string; fields: Record<string, unknown> | undefined }[];
   /** What the extension handed sessions through `api.prompt`. */
   prompts: { session: string; text: string }[];
+  /** Every confirm card asked, in order. */
+  confirms: ConfirmSpec[];
+  /** What the next cards answer: true is Confirm, false is Cancel. */
+  answer: { confirm: boolean };
+  /** Every status line said, in order. */
+  statuses: string[];
 };
 
 /** A fake `api`; parts left out of `options` are prifly's quiet defaults. */
@@ -45,6 +53,8 @@ export function fakeApi(
     folder?: string;
     sessions?: ExtensionSession[];
     helper?: ExtensionHelperApi;
+    /** No `confirm` and no `status`, as on a prifly older than extension-api 0.6. */
+    old?: boolean;
   } = {},
 ): FakeApi {
   let tools: ExtensionTool[] = [];
@@ -54,10 +64,13 @@ export function fakeApi(
     notices: [],
     logs: [],
     prompts: [],
+    confirms: [],
+    answer: { confirm: true },
+    statuses: [],
   };
   const known = options.sessions ?? [];
   const api: ExtensionApi = {
-    features: ["settings", "start-session", "session-lookup", "helper"],
+    features: ["settings", "start-session", "session-lookup", "helper", "confirm", "status"],
     ...(options.helper === undefined ? {} : { helper: options.helper }),
     ...(options.settings === undefined ? {} : { settings: options.settings }),
     tools: {
@@ -87,6 +100,15 @@ export function fakeApi(
     snooze: () => undefined,
     dialog: async () => null,
     openUrl: async () => true,
+    ...(options.old === true
+      ? {}
+      : {
+          confirm: async (spec: ConfirmSpec) => {
+            fake.confirms.push(spec);
+            return fake.answer.confirm;
+          },
+          status: (text: string) => void fake.statuses.push(text),
+        }),
   };
   const callTool: FakeApi["callTool"] = (name, args, pick = null, session = "fake-session") => {
     const tool = tools.find((each) => each.name === name);

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { loadPages } from "./fake-helper";
-import { ADA, CREW, type Harness, module, start } from "./harness";
+import { ADA, CREW, type Harness, start } from "./harness";
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -11,7 +11,7 @@ afterEach(async () => {
 const SECOND = 1000;
 const TWO_MINUTES_AND_A_BIT = 121 * SECOND;
 
-test("activate registers exactly the five tools, with strict schemas", async () => {
+test("activate registers the reading and the writing tools, with strict schemas", async () => {
   h = await start();
   const tools = h.api.tools();
   expect(tools.map((t) => t.name)).toEqual([
@@ -19,17 +19,53 @@ test("activate registers exactly the five tools, with strict schemas", async () 
     "instagram_thread",
     "instagram_posts",
     "instagram_comments",
-    "instagram_reply",
+    "instagram_followers",
+    "instagram_send",
+    "instagram_comment_reply",
+    "instagram_post",
+    "instagram_api",
+    "instagram_resume",
   ]);
   for (const tool of tools) {
     expect(tool.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
     expect(tool.name).toMatch(/^[a-z][a-z0-9_]{0,47}$/);
   }
-  expect(tools[1]?.inputSchema).toMatchObject({ required: ["id"] });
-  expect(tools[3]?.inputSchema).toMatchObject({ required: ["mediaId"] });
-  expect(tools[4]?.inputSchema).toMatchObject({ required: ["threadId", "text"] });
-  expect(tools[2]?.description).toContain("Read-only");
-  expect(tools[3]?.description).toContain("Read-only");
+  const schema = (name: string) => tools.find((t) => t.name === name)?.inputSchema;
+  expect(schema("instagram_thread")).toMatchObject({ required: ["id"] });
+  expect(schema("instagram_comments")).toMatchObject({ required: ["mediaId"] });
+  expect(schema("instagram_send")).toMatchObject({ required: ["threadId", "text"] });
+  expect(schema("instagram_comment_reply")).toMatchObject({
+    required: ["mediaId", "commentId", "text"],
+  });
+  expect(schema("instagram_post")).toMatchObject({ required: ["path"] });
+  expect(schema("instagram_api")).toMatchObject({ required: ["path"] });
+  for (const name of ["instagram_send", "instagram_comment_reply", "instagram_post"]) {
+    expect(tools.find((t) => t.name === name)?.description).toContain("confirm card");
+  }
+});
+
+test("instagram_followers says the reader's own counts, or another account's by id", async () => {
+  h = await start();
+  const own = await h.api.callTool("instagram_followers", {});
+  expect(own).toBe(
+    "@jimmy_dev (Jimmy Dev), user id 1001: 1234 followers, 321 following, 56 posts.",
+  );
+  // The status line read the same profile a moment ago: no second request.
+  expect(h.helper.fetches("users.info")).toHaveLength(1);
+  h.helper.reply("users.info", {
+    status: 200,
+    url: "https://www.instagram.com/api/v1/users/2002/info/",
+    headers: { "content-type": "application/json" },
+    body: { user: { pk: "2002", username: "ada.codes", follower_count: 7 } },
+  });
+  const other = await h.api.callTool("instagram_followers", { userId: "2002" });
+  expect(other).toBe("@ada.codes, user id 2002: 7 followers, unknown following, unknown posts.");
+  expect(h.helper.fetches("users.info").at(-1)?.url).toBe(
+    "https://www.instagram.com/api/v1/users/2002/info/",
+  );
+  await expect(h.api.callTool("instagram_followers", { userId: "ada" })).rejects.toThrow(
+    "userId must be a numeric Instagram id",
+  );
 });
 
 test("instagram_inbox lists the DMs as readable lines, newest first", async () => {
@@ -56,8 +92,12 @@ test("unreadOnly and limit narrow the list; bad arguments are said plainly", asy
 });
 
 test("requests are listed only with readRequests on", async () => {
-  h = await start({ settings: { pollMinutes: 5, readRequests: true } });
+  h = await start({ settings: { readRequests: true } });
+  // The status line read only the primary inbox; a tool's read two minutes on asks the requests too.
+  expect(h.helper.fetches("IGDThreadListOffMsysPaginationQuery")).toEqual([]);
+  await h.clock.advance(TWO_MINUTES_AND_A_BIT, h.settle);
   expect(await h.api.callTool("instagram_inbox", {})).toContain("direct, request |");
+  expect(h.helper.fetches("IGDThreadListOffMsysPaginationQuery")).toHaveLength(1);
   await h.cleanup();
   h = await start();
   expect(await h.api.callTool("instagram_inbox", {})).not.toContain("request");
@@ -152,18 +192,20 @@ test("instagram_comments reads a post's comments with the replies of those that 
   await expect(h.api.callTool("instagram_comments", {})).rejects.toThrow("mediaId must be");
 });
 
-test("posts and comments are read-only: nothing but GETs and the query POSTs ever goes out", async () => {
+test("the reading tools only read: nothing but GETs and the query POSTs, and no card", async () => {
   h = await start();
   await h.api.callTool("instagram_inbox", {});
   await h.api.callTool("instagram_thread", { id: ADA });
   await h.api.callTool("instagram_posts", {});
   await h.api.callTool("instagram_comments", { mediaId: "3400000000000009999" });
+  await h.api.callTool("instagram_followers", {});
   const fetched = h.helper.fetches();
   expect(fetched.some((c) => c.key === "IGDirectTextSendMutation")).toBe(false);
   for (const call of fetched.filter((c) => c.url.includes("/api/v1/"))) {
     expect(call.httpMethod).toBe("GET");
     expect(call.request.body).toBeUndefined();
   }
+  expect(h.api.confirms).toEqual([]);
 });
 
 test("a read under two minutes old is answered from the cache; an older one goes to the browser again", async () => {
@@ -207,24 +249,27 @@ test("a tool says what is in the way instead of reading", async () => {
   expect(h.helper.fetches()).toEqual([]);
 });
 
-test("only one tab URL is ever asked for, always by origin and reused", async () => {
+test("only one tab URL is ever asked for, always by origin, reused and in the background", async () => {
   h = await start({ page: "signed-out" });
-  await module.launch?.("dm", "setup:sign-in", "", { again: false });
   h.helper.answer("probe", {
-    version: "2026-10-a",
+    version: "2026-10-c",
     state: "signed-in",
     username: "jimmy_dev",
     userId: "1001",
   });
   h.helper.answer("tokens", loadPages("signed-in")["tokens"]);
-  await module.launch?.("dm", "view:refresh", "", { again: false });
+  await h.clock.advance(15 * 60 * SECOND, h.settle);
   await h.api.callTool("instagram_thread", { id: ADA });
-  await module.launch?.("dm", ADA, "", { again: false });
   const tabs = h.helper.tabs();
   expect(tabs.length).toBeGreaterThan(0);
   expect(new Set(tabs.map((t) => t.url))).toEqual(new Set(["https://www.instagram.com/"]));
   for (const tab of tabs) {
-    expect(tab.options).toMatchObject({ match: "origin", reuse: true, site: "instagram.com" });
+    expect(tab.options).toMatchObject({
+      match: "origin",
+      reuse: true,
+      site: "instagram.com",
+      active: false,
+    });
   }
   // Page code runs in the tab it found; no run names a URL of its own after that.
   for (const run of h.helper.runs()) expect(run.target).toBe(7);

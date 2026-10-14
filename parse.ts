@@ -2,7 +2,7 @@
  * What every parser of Instagram's replies shares: tolerant zod pieces, the types the rest of the
  * plugin works with, and the small readers of a body. Every reply crosses a boundary, and Instagram
  * changes it without notice: an unknown field is ignored, a missing or odd optional one becomes an
- * empty value, and one bad message or row is dropped, never allowed to blank the board. A reply that
+ * empty value, and one bad message or row is dropped, never allowed to blank the inbox. A reply that
  * has not even the outer shape that was asked for reads as null, and the caller treats that as a
  * failed read.
  *
@@ -86,7 +86,15 @@ export type ThreadRow = {
 export type Inbox = { rows: ThreadRow[]; cursor: string | null; viewerFbid: string };
 export type ThreadPage = { row: ThreadRow | null; messages: Message[]; cursor: string | null };
 export type Sent = { messageId: string; atMs: number };
-export type Me = { id: string; username: string; name: string };
+export type Me = {
+  id: string;
+  username: string;
+  name: string;
+  /** Null when the answer did not carry the count. */
+  followers: number | null;
+  following: number | null;
+  posts: number | null;
+};
 export type Post = {
   id: string;
   code: string;
@@ -100,7 +108,6 @@ export type Post = {
   parts: number;
 };
 export type Posts = { posts: Post[]; next: string | null };
-export type Media = Post & { by: string };
 export type Comment = {
   id: string;
   by: string;

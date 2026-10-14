@@ -14,7 +14,7 @@
 import { pageCookie, pageNeed, pageProbe, pageScripts, pageTokens } from "./page-fns";
 import { DOC_NAMES } from "./web";
 
-export const PAGE_VERSION = "2026-10-b";
+export const PAGE_VERSION = "2026-10-c";
 
 export type CodeKind = "probe" | "tokens";
 
@@ -33,7 +33,7 @@ export function probeCode(): string {
   return build("probe", pageProbe, helpers, { version: PAGE_VERSION });
 }
 
-/** `{fb_dtsg, lsd, deviceId, jazoest, csrf, userId, docIds: {friendlyName: id}}`. */
+/** `{fb_dtsg, lsd, deviceId, jazoest, ajax, csrf, userId, docIds: {friendlyName: id}}`. */
 export function tokensCode(): string {
   const helpers = [pageCookie, pageNeed, pageScripts];
   return build("tokens", pageTokens, helpers, { version: PAGE_VERSION, docNames: DOC_NAMES });

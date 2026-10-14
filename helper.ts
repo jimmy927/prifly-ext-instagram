@@ -5,8 +5,8 @@
  *
  * The Helper's `tab` only FINDS an open tab matching the URL, else creates one; it never navigates.
  * So the tab is always asked for `https://www.instagram.com/` with `match: "origin"` and for nothing
- * else. Reading is fetch-based, so the tab is only needed to run the page code (`tokensCode`,
- * `probeCode`) and to be brought to the front for the sign-in row.
+ * else. Reading and writing are fetch-based, so the tab is only needed to run the page code
+ * (`tokensCode`, `probeCode`), in the background.
  *
  * Every call carries `site: "instagram.com"`, so all of them share one lane and one pace.
  *
@@ -72,8 +72,8 @@ export type Helper = {
   ): Promise<Outcome<Fetched>>;
   /** Runs page code in the one tab (finding or opening it first); the value must be JSON. */
   run(code: string, options: CallOptions): Promise<Outcome<unknown>>;
-  /** Brings the one tab to the front. */
-  openTab(): Promise<Outcome<null>>;
+  /** The connected browser, "Chrome 154"; "" when none is. */
+  browser(): string;
 };
 
 const KINDS: readonly string[] = [
@@ -167,14 +167,15 @@ class Link implements Helper {
     }
   }
 
-  private async tab(active: boolean): Promise<Outcome<number>> {
+  /** Finds or opens the one tab, in the background. */
+  private async tab(): Promise<Outcome<number>> {
     if (this.helper === undefined) return NONE;
     try {
       const tab = await this.helper.tab(TAB_URL, {
         site: SITE,
         match: "origin",
         reuse: true,
-        active,
+        active: false,
       });
       if (isUnknown(tab) || !("tabId" in tab)) return LOST;
       this.tabId = tab.tabId;
@@ -187,7 +188,7 @@ class Link implements Helper {
   async run(code: string, options: CallOptions): Promise<Outcome<unknown>> {
     if (this.helper === undefined) return NONE;
     if (this.tabId === null) {
-      const tab = await this.tab(false);
+      const tab = await this.tab();
       if (!tab.ok) return tab;
     }
     try {
@@ -205,9 +206,8 @@ class Link implements Helper {
     }
   }
 
-  async openTab(): Promise<Outcome<null>> {
-    const tab = await this.tab(true);
-    return tab.ok ? { ok: true, value: null } : tab;
+  browser(): string {
+    return this.status()?.browser ?? "";
   }
 }
 

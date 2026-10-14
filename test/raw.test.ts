@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PAGE_VERSION } from "../page";
 import { type Harness, MIN, start } from "./harness";
 
 let h: Harness | undefined;
@@ -41,7 +42,7 @@ test("a reply in an unknown shape is kept with what is needed to fix the parser"
   expect(file["url"]).toBe(API);
   expect(file["friendlyName"]).toBe("PolarisDirectInboxQuery");
   expect(file["docId"]).toBe("27262915580045003");
-  expect(file["pageVersion"]).toBe("2026-10-b");
+  expect(file["pageVersion"]).toBe(PAGE_VERSION);
   expect(typeof file["at"]).toBe("number");
   expect(file["headers"]).toEqual({ "content-type": "application/json", "x-test": "yes" });
   expect(JSON.parse(String(file["body"]))).toEqual({ data: { something_new: {} } });
@@ -58,13 +59,13 @@ test("a second failure replaces the file, and a success leaves it alone", async 
     first: 1,
   });
   h.helper.replyOnce("PolarisDirectInboxQuery", odd({ second: 2 }));
-  await h.clock.advance(5 * MIN, h.settle);
+  await h.clock.advance(15 * MIN, h.settle);
   expect(await readdir(join(h.folder, "debug"))).toEqual(["PolarisDirectInboxQuery.json"]);
   expect(JSON.parse(String((await kept(h.folder, "PolarisDirectInboxQuery"))["body"]))).toEqual({
     second: 2,
   });
   // The next read is the recorded inbox: it reads, and the file stays as it was.
-  await h.clock.advance(60 * MIN, h.settle);
+  await h.clock.advance(15 * MIN, h.settle);
   expect(h.instagram.state.readAt).toBeGreaterThan(0);
   expect(JSON.parse(String((await kept(h.folder, "PolarisDirectInboxQuery"))["body"]))).toEqual({
     second: 2,
@@ -120,11 +121,4 @@ test("a body is cut at 2 MB", async () => {
   });
   const file = await kept(h.folder, "PolarisDirectInboxQuery");
   expect(String(file["body"])).toHaveLength(2 * 1024 * 1024);
-});
-
-test("every show leaves the status bar empty", async () => {
-  h = await start();
-  await h.clock.advance(5 * MIN, h.settle);
-  expect(h.api.shown.length).toBeGreaterThan(0);
-  for (const shown of h.api.shown) expect(shown.statusBar).toEqual([]);
 });

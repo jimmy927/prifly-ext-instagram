@@ -11,6 +11,8 @@ export type Tokens = {
   /** The page's MQTT web device id, "" when the page did not show one. */
   deviceId: string;
   jazoest: string;
+  /** The page's rollout hash for `x-instagram-ajax`, "" when the page did not show one. */
+  ajax: string;
   csrf: string;
   userId: string;
   docIds: Record<string, string>;
@@ -32,6 +34,7 @@ const TokensShape = z.object({
   lsd: str,
   deviceId: str,
   jazoest: str,
+  ajax: str,
   csrf: str,
   userId: str,
   docIds: z
@@ -52,7 +55,7 @@ const TokensShape = z.object({
 export function parseTokens(value: unknown): Tokens | null {
   const found = TokensShape.safeParse(value);
   if (!found.success) return null;
-  const { fb_dtsg, lsd, deviceId, jazoest, csrf, userId, docIds } = found.data;
+  const { fb_dtsg, lsd, deviceId, jazoest, ajax, csrf, userId, docIds } = found.data;
   if (fb_dtsg === "" || lsd === "") return null;
-  return { fbDtsg: fb_dtsg, lsd, deviceId, jazoest, csrf, userId, docIds };
+  return { fbDtsg: fb_dtsg, lsd, deviceId, jazoest, ajax, csrf, userId, docIds };
 }

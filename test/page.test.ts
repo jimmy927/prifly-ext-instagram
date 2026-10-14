@@ -143,6 +143,20 @@ test("without window.require the device id is found in the inline config, the In
   expect(plain).toMatchObject({ deviceId: "mqtt-device" });
 });
 
+test("the rollout hash for x-instagram-ajax comes from the module, else the inline config", async () => {
+  const module = await run(tokensCode(), {
+    cookie: SIGNED_IN,
+    modules: { InstagramWebPushInfo: { rollout_hash: "1028123456" } },
+  });
+  expect(module).toMatchObject({ ajax: "1028123456" });
+  const scanned = await run(tokensCode(), {
+    cookie: SIGNED_IN,
+    noRequire: true,
+    scripts: ['{"define":[["InstagramWebPushInfo",[],{"rollout_hash":"1028999999"},1]]}'],
+  });
+  expect(scanned).toMatchObject({ ajax: "1028999999" });
+});
+
 test("tokens that cannot be found come back empty rather than throwing", async () => {
   const out = await run(tokensCode(), { noRequire: true });
   expect(out).toMatchObject({
@@ -150,6 +164,7 @@ test("tokens that cannot be found come back empty rather than throwing", async (
     lsd: "",
     deviceId: "",
     jazoest: "",
+    ajax: "",
     csrf: "",
     userId: "",
     docIds: {},

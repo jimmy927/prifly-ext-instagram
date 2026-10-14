@@ -6,16 +6,12 @@
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Launch } from "@prifly/extension-api";
-import { INLINE_TYPES, type InlineType, type Saved, safeName } from "./format";
+import { type Saved, safeName } from "./format";
 import type { Instagram, PictureBytes, ThreadRead } from "./instagram";
 import type { Message } from "./parse";
 
 /** The most pictures one read fetches. */
 export const MOST_FETCHED = 10;
-/** What one opening message may carry: twenty pictures, 16 MB of them. */
-const MOST_CARRIED = 20;
-const CARRIED_LIMIT = 16_000_000;
 
 function extensionOf(mediaType: string): string {
   const sub = mediaType.split("/")[1] ?? "bin";
@@ -55,21 +51,4 @@ export async function readAndSave(ig: Instagram, id: string, max: number) {
   const dir = join(ig.api.folder, "threads", safeName(id));
   const saved = await savePictures(ig, dir, read.messages);
   return { read, dir, saved };
-}
-
-function inlineType(mediaType: string): InlineType | null {
-  return INLINE_TYPES.find((type) => type === mediaType) ?? null;
-}
-
-/** The pictures a first message can carry: the newest of a type a turn takes, within the size. */
-export function carried(saved: Iterable<Saved>): NonNullable<Launch["images"]> {
-  const out: NonNullable<Launch["images"]> = [];
-  let total = 0;
-  for (const file of [...saved].reverse()) {
-    const mediaType = inlineType(file.mediaType);
-    if (mediaType === null || out.length >= MOST_CARRIED) continue;
-    total += file.base64.length;
-    if (total <= CARRIED_LIMIT) out.unshift({ mediaType, data: file.base64 });
-  }
-  return out;
 }

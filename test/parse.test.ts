@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { dig, parseBody } from "../parse";
 import { mediaIdOfCode, parseInbox, parseSent, parseThread } from "../parse-dm";
 import { parseProbe, parseTokens } from "../parse-page";
-import { parseChildComments, parseComments, parseMe, parseMedia, parsePosts } from "../parse-rest";
+import { parseChildComments, parseComments, parseMe, parsePosts } from "../parse-rest";
 import { emptyState, parseState } from "../state";
 import { loadReply } from "./fake-helper";
 import { ADA, CREW, GRACE } from "./harness";
@@ -126,7 +126,7 @@ test("a shared post without a numeric target id falls back to its shortcode", ()
   expect(parseThread(inbox)?.messages[0]?.shared).toMatchObject({ kind: "reel", mediaId: "64" });
 });
 
-test("parsing is tolerant: unknown fields are ignored, missing optional ones never blank the board", () => {
+test("parsing is tolerant: unknown fields are ignored, missing optional ones never blank the inbox", () => {
   const sparse = {
     data: {
       get_slide_mailbox_for_iris_subscription: {
@@ -183,14 +183,25 @@ test("posts: three kinds, junk dropped, and a cursor only while more is availabl
   expect(parsePosts({ items: "x" })).toBeNull();
 });
 
-test("media, the reader's profile and comments", () => {
-  expect(parseMedia(body("media"))).toMatchObject({
-    id: "3400000000000009999",
-    by: "jimmy_dev",
-    caption: "Booking page v2 preview. Feedback welcome!",
+test("a profile with its counts, and comments", () => {
+  expect(parseMe(body("user"))).toEqual({
+    id: "1001",
+    username: "jimmy_dev",
+    name: "Jimmy Dev",
+    followers: 1234,
+    following: 321,
+    posts: 56,
   });
-  expect(parseMedia({ items: [] })).toBeNull();
-  expect(parseMe(body("user"))).toEqual({ id: "1001", username: "jimmy_dev", name: "Jimmy Dev" });
+  // A count that is missing or odd is unknown, never 0.
+  expect(parseMe({ user: { pk: 5, follower_count: "12", following_count: "x" } })).toEqual({
+    id: "5",
+    username: "",
+    name: "",
+    followers: 12,
+    following: null,
+    posts: null,
+  });
+  expect(parseMe({ user: {} })).toBeNull();
   const comments = parseComments(body("comments"));
   expect(comments?.comments.map((c) => [c.id, c.by, c.childCount, c.likes])).toEqual([
     ["17900000000000001", "ada.codes", 2, 3],
@@ -229,25 +240,28 @@ test("page results: a probe needs a known state, tokens need fb_dtsg and lsd, do
     docIds: { Good: "12345678", Bad: "abc", AlsoBad: {} },
   });
   expect(tokens?.docIds).toEqual({ Good: "12345678" });
+  // A page that showed no rollout hash leaves it empty; the write headers fall back.
+  expect(tokens?.ajax).toBe("");
+  expect(parseTokens({ fb_dtsg: "d", lsd: "l", ajax: "1028" })?.ajax).toBe("1028");
   expect(parseTokens({ fb_dtsg: "", lsd: "l" })).toBeNull();
   expect(parseTokens("x")).toBeNull();
 });
 
-test("a damaged state file starts empty; a good one keeps what it can", () => {
+test("a damaged state file starts empty; a good one keeps what it can and drops old fields", () => {
   expect(parseState("nonsense")).toEqual(emptyState());
   expect(parseState(null)).toEqual(emptyState());
   const kept = parseState({
     threads: [{ id: "1", name: "A" }, { nope: true }],
-    drafts: [{ id: "d", session: "s", thread: "1", text: "hi" }, { id: 1 }],
-    ignored: ["1", 2],
+    drafts: [{ id: "d", session: "s", thread: "1", text: "hi" }],
+    ignored: ["1"],
+    links: { "1": ["s"] },
     pausedUntil: "soon",
     checkpoint: true,
+    lastWriteAt: 5,
   });
   expect(kept.threads.map((t) => t.id)).toEqual(["1"]);
-  expect(kept.drafts).toEqual([
-    { id: "d", session: "s", thread: "1", name: "1", text: "hi", at: 0 },
-  ]);
-  expect(kept.ignored).toEqual(["1"]);
+  expect(Object.keys(kept).sort()).toEqual(Object.keys(emptyState()).sort());
   expect(kept.pausedUntil).toBe(0);
   expect(kept.checkpoint).toBe(true);
+  expect(kept.lastWriteAt).toBe(5);
 });

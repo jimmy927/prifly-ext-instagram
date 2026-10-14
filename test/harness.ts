@@ -47,7 +47,9 @@ export type Options = {
   folder?: string;
   /** No Helper at all on the api, as on a prifly that predates it. */
   noHelper?: boolean;
-  /** What the dice give, 0 to 1; 0.5 makes the poll delay exactly pollMinutes. */
+  /** No confirm card and no status line, as on a prifly older than extension-api 0.6. */
+  old?: boolean;
+  /** What the dice give, 0 to 1 (the random bits of a DM's offline id). */
   random?: number;
   /** Runs after the fakes exist and before the plugin starts: set up replies there. */
   before?: (helper: FakeHelper) => void;
@@ -60,9 +62,10 @@ export async function start(options: Options = {}): Promise<Harness> {
   const clock = fakeClock();
   const api = fakeApi({
     folder,
-    settings: options.settings ?? { pollMinutes: 5, readRequests: false },
+    settings: options.settings ?? { readRequests: false },
     sessions: options.sessions ?? [SESSION],
     ...(options.noHelper === true ? {} : { helper: helper.helper }),
+    ...(options.old === true ? { old: true } : {}),
   });
   const stop = await extension.activateWith(api.api, clock.clock, () => options.random ?? 0.5);
   const instagram = extension.running();

@@ -4,16 +4,18 @@
  * does that through `helper.ts`.
  *
  * GraphQL (the DMs) is `POST /api/graphql`, form-urlencoded, with the page's `fb_dtsg`, `lsd` and
- * `jazoest`; REST (posts, comments) is `GET /api/v1/...`. The doc ids below are only the fallback for
- * when the page code could not read the current ones (`page.ts` `tokensCode`). All of it is
- * UNVERIFIED against a live Instagram: see docs/page-notes.md.
+ * `jazoest`; REST (posts, comments, profiles) is `GET /api/v1/...`. The writes other than the DM send
+ * (comment reply, photo upload and configure, any API call) are in `web-write.ts`. The doc ids below
+ * are only the fallback for when the page code could not read the current ones (`page.ts`
+ * `tokensCode`). Most of it is UNVERIFIED against a live Instagram: see docs/page-notes.md.
  */
 
 import type { HelperFetchRequest } from "@prifly/extension-api";
-import type { Comment, Comments, Folder, Inbox, Me, Media, Posts, Sent, ThreadPage } from "./parse";
+import type { Fetched } from "./helper";
+import type { Comment, Comments, Folder, Inbox, Me, Posts, Sent, ThreadPage } from "./parse";
 import { parseBody } from "./parse";
 import { parseInbox, parseSent, parseThread } from "./parse-dm";
-import { parseChildComments, parseComments, parseMe, parseMedia, parsePosts } from "./parse-rest";
+import { parseChildComments, parseComments, parseMe, parsePosts } from "./parse-rest";
 
 export const ORIGIN = "https://www.instagram.com";
 export const APP_ID = "936619743392459";
@@ -46,19 +48,25 @@ export type Creds = {
   /** The page's MQTT web device id; "" when the page code could not read one. */
   deviceId: string;
   jazoest: string;
+  /** The page's `InstagramWebPushInfo.rollout_hash`, sent as `x-instagram-ajax`; "" when unread. */
+  ajax: string;
   docIds: Record<string, string>;
 };
 
 export type Recipe<T> = {
   /** For logs and the fake Helper: the friendly name of a GraphQL call, else the REST route. */
   name: string;
-  /** A read can be sent again when the browser's answer is lost; a send never is. */
+  /** A read can be sent again when the browser's answer is lost; a write never is. */
   retry: "safe" | "never";
   build(creds: Creds): HelperFetchRequest;
   parse(body: unknown): T | null;
+  /** Reads the whole answer instead of `parse`: for `instagram_api`, which hands back any body. */
+  parseReply?(reply: Fetched): T | null;
+  /** An HTTP error or a GraphQL error is an answer to hand back, not a failure (`instagram_api`). */
+  anyStatus?: boolean;
 };
 
-function restHeaders(csrf: string): Record<string, string> {
+export function restHeaders(csrf: string): Record<string, string> {
   return {
     accept: "*/*",
     "x-ig-app-id": APP_ID,
@@ -67,6 +75,11 @@ function restHeaders(csrf: string): Record<string, string> {
     "x-asbd-id": ASBD_ID,
     "x-requested-with": "XMLHttpRequest",
   };
+}
+
+/** What the web client adds to a REST call that changes something (`PolarisInstajax.getHeaders`). */
+export function writeHeaders(creds: Creds): Record<string, string> {
+  return { ...restHeaders(creds.csrf), "x-instagram-ajax": creds.ajax || "1" };
 }
 
 function rest<T>(name: string, path: string, parse: (body: unknown) => T | null): Recipe<T> {
@@ -126,7 +139,7 @@ function graphql<T>(
   };
 }
 
-/** The reader's own profile: `GET /api/v1/users/<id>/info/`. */
+/** A profile with its follower, following and post counts: `GET /api/v1/users/<id>/info/`. */
 export function me(userId: string): Recipe<Me> {
   return rest("users.info", `/api/v1/users/${encodeURIComponent(userId)}/info/`, parseMe);
 }
@@ -135,11 +148,6 @@ export function me(userId: string): Recipe<Me> {
 export function posts(userId: string, maxId = ""): Recipe<Posts> {
   const query = `count=12&max_id=${encodeURIComponent(maxId)}`;
   return rest("feed.user", `/api/v1/feed/user/${encodeURIComponent(userId)}/?${query}`, parsePosts);
-}
-
-/** One media item (a post a DM shares): `GET /api/v1/media/<id>/info/`. */
-export function media(id: string): Recipe<Media> {
-  return rest("media.info", `/api/v1/media/${encodeURIComponent(id)}/info/`, parseMedia);
 }
 
 /** One page of a media item's comments: `GET /api/v1/media/<id>/comments/?min_id=`. */
@@ -277,6 +285,8 @@ export type Reply = { status: number; url: string; body: string };
 
 const CHECKPOINT_PATH = /\/(challenge|checkpoint|auth_platform)(\/|$|\?)/;
 const LOGIN_PATH = /\/accounts\/login/;
+/** "Please confirm it's you", said as the answer's own message (never matched in a DM's text). */
+const CONFIRM_YOU = /confirm (that )?it(['’]s| is) you/i;
 const STALE =
   /persisted[ _]?query|PersistedQueryNotFound|doc[ _]?id[^"]{0,60}(not found|invalid|unknown)|document[^"]{0,40}not found|1357004/i;
 
@@ -288,12 +298,22 @@ function pathOf(url: string): string {
   }
 }
 
+/** The `message` at the top of a JSON answer, where Instagram says what it refused; "" otherwise. */
+function topMessage(body: string): string {
+  const message = plain(parseBody(body))?.["message"];
+  return typeof message === "string" ? message : "";
+}
+
 /** Says what a reply means, from its status, final URL and body. */
 export function classify(reply: Reply): Classification {
   if (reply.status === 429) return "rate-limited";
   const path = pathOf(reply.url);
   const body = reply.body;
-  if (CHECKPOINT_PATH.test(path) || /checkpoint_required|challenge_required/.test(body)) {
+  if (
+    CHECKPOINT_PATH.test(path) ||
+    /checkpoint_required|challenge_required/.test(body) ||
+    CONFIRM_YOU.test(topMessage(body))
+  ) {
     return "checkpoint";
   }
   if (LOGIN_PATH.test(path) || /login_required/.test(body)) return "signed-out";

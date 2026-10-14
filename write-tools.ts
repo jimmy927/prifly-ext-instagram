@@ -1,0 +1,402 @@
+/**
+ * The tools that change something on the reader's Instagram: a DM, a reply to a comment, a photo post
+ * and any internal API call that is not a GET. Each one checks its arguments, then asks the reader on
+ * a confirm card (`api.confirm`) showing exactly what goes out and where, and only on Confirm sends it,
+ * once, directly. Cancel answers "Not done: you cancelled" and sends nothing. At most one write a
+ * minute; a write whose answer was lost is never sent again (`Instagram.write`).
+ */
+
+import { basename } from "node:path";
+import type { ConfirmSpec, ExtensionTool } from "@prifly/extension-api";
+import { nameOf, short, threadUrl } from "./format";
+import { type Picture, readPicture } from "./image";
+import type { Instagram, WriteOutcome } from "./instagram";
+import { whyNot } from "./problem";
+import type { Read } from "./session";
+import { digits, type Need, text } from "./tools";
+import { send as sendRecipe } from "./web";
+import {
+  commentReply,
+  configure,
+  type Posted,
+  type RawAnswer,
+  type RawCall,
+  raw,
+  rawUrl,
+  upload,
+  uploadUrl,
+} from "./web-write";
+
+/** What a write tool answers when the reader cancelled the card: exactly this. */
+export const CANCELLED = "Not done: you cancelled";
+export const MAX_DM = 1000;
+export const MAX_CAPTION = 2200;
+const MAX_ANSWER = 30_000;
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+/** The reader's answer on the card; a prifly without cards gets no writes at all. */
+async function confirmed(ig: Instagram, spec: ConfirmSpec): Promise<boolean> {
+  const api = ig.api;
+  if (api.confirm === undefined) {
+    throw new Error(
+      "Not done: this prifly cannot show a confirm card (api.confirm), so the Instagram plugin writes nothing. Update prifly.",
+    );
+  }
+  return await api.confirm(spec);
+}
+
+/** The tool's answer to a write that was confirmed and sent (or not). */
+function said<T>(outcome: WriteOutcome<T>, what: string, done: (value: T) => string): string {
+  if (outcome.state === "done") return done(outcome.value);
+  if (outcome.state === "not-done") {
+    const reason = outcome.reason;
+    throw new Error(
+      reason.startsWith("Not done") ? reason : `Not done: ${reason} Nothing went out.`,
+    );
+  }
+  throw new Error(
+    `Instagram's answer was lost, so ${what} may or may not have gone out. Do NOT try it again; ask the reader to look in Instagram. prifly refuses this exact write from now on.`,
+  );
+}
+
+function optionalText(args: Record<string, unknown>, key: string, max: number): string {
+  const value = args[key];
+  if (value === undefined) return "";
+  if (typeof value !== "string") throw new Error(`${key} must be a string.`);
+  if (value.length > max) throw new Error(`${key} is longer than ${max} characters.`);
+  return value;
+}
+
+function bounded(args: Record<string, unknown>, key: string, max: number): string {
+  const value = text(args, key).trim();
+  if (value.length > max) throw new Error(`${key} is longer than ${max} characters.`);
+  return value;
+}
+
+async function sendDm(ig: Instagram, args: Record<string, unknown>): Promise<string> {
+  const threadId = text(args, "threadId");
+  const body = bounded(args, "text", MAX_DM);
+  const row = ig.row(threadId);
+  const name = nameOf(row, threadId);
+  const key = `send\n${threadId}\n${body}`;
+  await ig.beReady();
+  ig.mustBeWritable(key);
+  const ok = await confirmed(ig, {
+    title: "Send an Instagram DM",
+    summary: `Send to ${name}: “${short(body, 100)}”`,
+    details: [
+      `To: ${name}, from your Instagram, as you`,
+      `Thread: ${threadUrl(threadId)}`,
+      "Request: POST https://www.instagram.com/api/graphql (IGDirectTextSendMutation)",
+      "",
+      body,
+    ].join("\n"),
+  });
+  if (!ok) return CANCELLED;
+  const outcome = await ig.write(key, () =>
+    ig.web.call(sendRecipe(threadId, row?.userIds ?? [], body, ig.offlineId())),
+  );
+  return said(outcome, `the DM to ${name}`, (sent) => {
+    const id = sent.messageId === "" ? "" : ` (message id ${sent.messageId})`;
+    return `Sent to ${name}${id}. Do not send it again.`;
+  });
+}
+
+async function replyToComment(ig: Instagram, args: Record<string, unknown>): Promise<string> {
+  const mediaId = digits(args, "mediaId");
+  const commentId = digits(args, "commentId");
+  const body = bounded(args, "text", MAX_CAPTION);
+  const recipe = commentReply(mediaId, commentId, body);
+  const key = `comment\n${mediaId}\n${commentId}\n${body}`;
+  await ig.beReady();
+  ig.mustBeWritable(key);
+  const ok = await confirmed(ig, {
+    title: "Reply to an Instagram comment",
+    summary: `Reply to comment ${commentId}: “${short(body, 100)}”`,
+    details: [
+      `Post: media id ${mediaId}`,
+      `Replying to: comment ${commentId}, publicly, as you`,
+      `Request: POST https://www.instagram.com/api/v1/web/comments/${mediaId}/add/`,
+      "",
+      body,
+    ].join("\n"),
+  });
+  if (!ok) return CANCELLED;
+  const outcome = await ig.write(key, () => ig.web.call(recipe));
+  return said(
+    outcome,
+    `the reply to comment ${commentId}`,
+    (posted) => `Replied to comment ${commentId} on post ${mediaId} (comment id ${posted.id}).`,
+  );
+}
+
+/** Upload, then configure. The upload publishes nothing, so its failure always means no post. */
+async function postSteps(
+  ig: Instagram,
+  picture: Picture,
+  uploadId: string,
+  caption: string,
+): Promise<Read<Posted>> {
+  const photo = {
+    base64: picture.bytes.toString("base64"),
+    length: picture.bytes.length,
+    type: picture.type,
+    width: picture.width,
+    height: picture.height,
+  };
+  const uploaded = await ig.web.call(upload(photo, uploadId));
+  if (!uploaded.ok) {
+    const kind =
+      uploaded.kind === "checkpoint" || uploaded.kind === "paused" ? uploaded.kind : "failed";
+    return {
+      ok: false,
+      kind,
+      message: `The photo upload failed, so nothing was posted: ${uploaded.message}`,
+    };
+  }
+  return await ig.web.call(configure(uploaded.value.uploadId, caption));
+}
+
+async function post(ig: Instagram, args: Record<string, unknown>): Promise<string> {
+  const path = text(args, "path");
+  const caption = optionalText(args, "caption", MAX_CAPTION);
+  const picture = await readPicture(path);
+  const key = `post\n${path}\n${picture.bytes.length}\n${caption}`;
+  await ig.beReady();
+  ig.mustBeWritable(key);
+  const uploadId = String(ig.now());
+  const kind = picture.type === "image/png" ? "PNG" : "JPEG";
+  const ok = await confirmed(ig, {
+    title: "Post a photo on Instagram",
+    summary: `Publish ${basename(path)} as a new post on your Instagram, for your followers to see.`,
+    details: [
+      `Image: ${path}`,
+      `  ${kind}, ${picture.width}×${picture.height}, ${Math.ceil(picture.bytes.length / 1024)} KB`,
+      "Caption:",
+      caption === "" ? "(no caption)" : caption,
+      "",
+      "Requests:",
+      `1. POST ${uploadUrl(uploadId)} (the image; publishes nothing)`,
+      "2. POST https://www.instagram.com/api/v1/media/configure/ (publishes it with the caption)",
+      "",
+      "Both requests are unverified against a live Instagram until a first confirmed post.",
+    ].join("\n"),
+  });
+  if (!ok) return CANCELLED;
+  const outcome = await ig.write(key, () => postSteps(ig, picture, uploadId, caption));
+  return said(outcome, `the post of ${basename(path)}`, (posted) => {
+    const where = posted.url === "" ? "" : `${posted.url} `;
+    return `Posted: ${where}(media id ${posted.id}). Do not post it again.`;
+  });
+}
+
+function fields(args: Record<string, unknown>, key: string): Record<string, string> | undefined {
+  const value = args[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`${key} must be an object of names to values.`);
+  }
+  const out: Record<string, string> = {};
+  for (const [name, each] of Object.entries(value)) {
+    if (typeof each !== "string" && typeof each !== "number" && typeof each !== "boolean") {
+      throw new Error(`${key}.${name} must be a string, a number or a boolean.`);
+    }
+    out[name] = String(each);
+  }
+  return out;
+}
+
+/** The arguments of `instagram_api`, checked: a known method and a plain path under `/api/`. */
+export function rawCall(args: Record<string, unknown>): RawCall {
+  const method = typeof args["method"] === "string" ? args["method"].toUpperCase() : "GET";
+  if (!METHODS.includes(method)) throw new Error(`method must be one of ${METHODS.join(", ")}.`);
+  const path = text(args, "path");
+  if (!/^\/api\/[A-Za-z0-9_\-./:,%@]*$/.test(path) || path.includes("..") || path.includes("//")) {
+    throw new Error(
+      "path must start with /api/ (www.instagram.com/api/...), with the query in `query`, not in the path.",
+    );
+  }
+  const body = args["body"] === undefined ? undefined : text(args, "body");
+  const form = fields(args, "form");
+  if (body !== undefined && form !== undefined) throw new Error("Give body or form, not both.");
+  if (method === "GET" && (body !== undefined || form !== undefined)) {
+    throw new Error("A GET carries no body or form; use query.");
+  }
+  return {
+    method,
+    path,
+    query: fields(args, "query") ?? {},
+    ...(body === undefined ? {} : { body }),
+    ...(form === undefined ? {} : { form }),
+  };
+}
+
+function answerText(ig: Instagram, answer: RawAnswer): string {
+  let body = answer.body;
+  for (const secret of ig.web.secrets()) body = body.split(secret).join("[removed]");
+  const cut = body.length > MAX_ANSWER;
+  const type = answer.contentType === "" ? "" : ` (${answer.contentType})`;
+  return `HTTP ${answer.status}${type}\n${cut ? body.slice(0, MAX_ANSWER) : body}${cut ? `\n… (cut at ${MAX_ANSWER} characters)` : ""}`;
+}
+
+function requestLines(call: RawCall): string[] {
+  const head = `${call.method} ${rawUrl(call)}`;
+  if (call.form !== undefined) {
+    const lines = Object.entries(call.form).map(([name, value]) => `${name}=${value}`);
+    return [head, "Form (the page's fb_dtsg and jazoest are added):", ...lines];
+  }
+  return call.body === undefined ? [head, "(no body)"] : [head, "Body:", call.body];
+}
+
+async function api(ig: Instagram, args: Record<string, unknown>): Promise<string> {
+  const call = rawCall(args);
+  const recipe = raw(call);
+  await ig.beReady();
+  if (call.method === "GET") {
+    const read = await ig.web.call(recipe);
+    if (!read.ok) throw new Error(`GET ${call.path}: ${read.message}`);
+    return answerText(ig, read.value);
+  }
+  const key = `api\n${call.method}\n${rawUrl(call)}\n${call.body ?? JSON.stringify(call.form ?? {})}`;
+  ig.mustBeWritable(key);
+  const ok = await confirmed(ig, {
+    title: "Call Instagram's internal API",
+    summary: `${call.method} ${call.path} on your Instagram account, as you`,
+    details: requestLines(call).join("\n"),
+  });
+  if (!ok) return CANCELLED;
+  const outcome = await ig.write(key, () => ig.web.call(recipe));
+  return said(outcome, `${call.method} ${call.path}`, (answer) => answerText(ig, answer));
+}
+
+async function resume(ig: Instagram): Promise<string> {
+  if (!ig.state.checkpoint && ig.web.access !== "checkpoint") {
+    return "Instagram has not asked for a check; there is nothing to resume.";
+  }
+  const ok = await confirmed(ig, {
+    title: "Let prifly use Instagram again",
+    summary: "Have you answered Instagram's “confirm it's you” check in your browser?",
+    details:
+      "Instagram stopped this account with a checkpoint, so prifly has read and sent nothing since.\nConfirm only after you answered the check yourself on instagram.com.\nprifly then reads your inbox once to see whether it is cleared.",
+  });
+  if (!ok) return CANCELLED;
+  await ig.resume();
+  const problem = ig.problem();
+  return problem === null ? "Instagram can be used again." : `Still in the way: ${whyNot(problem)}`;
+}
+
+const CONFIRMED =
+  "The reader is asked on a confirm card first; once they confirm it is sent directly. If the answer is “Not done: you cancelled”, nothing was sent: do not try again unless the reader asks.";
+
+export function writeTools(need: Need): ExtensionTool[] {
+  return [
+    {
+      name: "instagram_send",
+      description: `Sends a DM in an Instagram thread (thread id from instagram_inbox), from the reader's account. ${CONFIRMED}`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: {
+            type: "string",
+            minLength: 1,
+            description: "The thread id from instagram_inbox.",
+          },
+          text: {
+            type: "string",
+            minLength: 1,
+            maxLength: MAX_DM,
+            description: "The message, as the reader would write it.",
+          },
+        },
+        required: ["threadId", "text"],
+        additionalProperties: false,
+      },
+      call: (args) => sendDm(need(), args),
+    },
+    {
+      name: "instagram_comment_reply",
+      description: `Replies publicly to a comment on a post (ids from instagram_comments). Start the text with @username to mention the commenter, as Instagram's own reply does. ${CONFIRMED}`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          mediaId: {
+            type: "string",
+            pattern: "^[0-9]+$",
+            description: "The post's numeric media id.",
+          },
+          commentId: {
+            type: "string",
+            pattern: "^[0-9]+$",
+            description: "The comment's numeric id.",
+          },
+          text: { type: "string", minLength: 1, maxLength: MAX_CAPTION, description: "The reply." },
+        },
+        required: ["mediaId", "commentId", "text"],
+        additionalProperties: false,
+      },
+      call: (args) => replyToComment(need(), args),
+    },
+    {
+      name: "instagram_post",
+      description: `Publishes a photo post on the reader's Instagram from a local JPEG or PNG (8 MB at most, from 4:5 tall to 1.91:1 wide) with a caption. ${CONFIRMED}`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          path: {
+            type: "string",
+            minLength: 1,
+            description: "The absolute path of the image file.",
+          },
+          caption: {
+            type: "string",
+            maxLength: MAX_CAPTION,
+            description: "The caption; left out, none.",
+          },
+        },
+        required: ["path"],
+        additionalProperties: false,
+      },
+      call: (args) => post(need(), args),
+    },
+    {
+      name: "instagram_api",
+      description: `Calls any endpoint of Instagram's internal web API (www.instagram.com/api/...) as the reader, with their cookies and the page's tokens, and returns the HTTP status and body. A GET runs at once; any other method changes something, so it is a write: ${CONFIRMED}`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          method: { type: "string", enum: METHODS, description: "Default GET." },
+          path: {
+            type: "string",
+            pattern: "^/api/",
+            description: "Starts with /api/, e.g. /api/v1/users/web_profile_info/.",
+          },
+          query: {
+            type: "object",
+            description: "Query parameters, by name.",
+            additionalProperties: { type: ["string", "number", "boolean"] },
+          },
+          body: {
+            type: "string",
+            description:
+              "A raw body: sent as JSON when it starts with { or [, else form-urlencoded.",
+          },
+          form: {
+            type: "object",
+            description: "Form fields, sent urlencoded with the page's fb_dtsg and jazoest added.",
+            additionalProperties: { type: ["string", "number", "boolean"] },
+          },
+        },
+        required: ["path"],
+        additionalProperties: false,
+      },
+      call: (args) => api(need(), args),
+    },
+    {
+      name: "instagram_resume",
+      description:
+        "Only after the reader says they answered Instagram's “confirm it's you” check in their browser: asks them on a card, then lets prifly read and write again. Never call it on your own.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      call: () => resume(need()),
+    },
+  ];
+}

@@ -1,7 +1,7 @@
 # What the plugin assumes about Instagram
 
-Page version `2026-10-b` (`PAGE_VERSION` in `page.ts`). Everything below is **UNVERIFIED** except what
-the live-capture section next says: it was
+Page version `2026-10-c` (`PAGE_VERSION` in `page.ts`; `-c` added the rollout hash, section 9).
+Everything below is **UNVERIFIED** except what the live-capture section next says: it was
 written from research (mautrix-meta `pkg/instameow` and `pkg/messagix`, instaloader, yt-dlp, read at their
 2026-10 heads), not from a live page. The replies in `test/fixtures/replies/` and the page results in
 `test/fixtures/pages/` are invented to match these guesses, so the unit tests pass whether or not the
@@ -11,11 +11,12 @@ thing to do; it should change `web.ts`, the `parse-*.ts` files and `page-fns.ts`
 Suggested live check, in this order, each recorded as a scrubbed fixture:
 
 1. `probeCode()` and `tokensCode()` in the tab: do they return what section 1 and 2 assume?
-2. One `inbox()` (`PolarisDirectInboxQuery`) page: does the board fill? Do unread, names and the last line
+2. One `inbox()` (`PolarisDirectInboxQuery`) page: does `instagram_inbox` fill? Do unread, names and the last line
    look right?
 3. One `thread(id)` the reader names, with a picture and a shared post, and its older page.
-4. `me`, `posts`, `media`, `comments`, `childComments`.
-5. No live send unless the reader names the thread and the text.
+4. `me` (with its counts), `posts`, `comments`, `childComments`.
+5. No live write unless the reader names the target and the text and confirms it on the card; the
+   writes are section 9.
 
 ## Live capture of 2026-10-13 (page code `2026-10-a`)
 
@@ -47,7 +48,7 @@ What changed in page code `2026-10-b`:
   `doc-stale` (checked first).
 - When `PolarisDirectInboxQuery` is refused that way, the first page is read once through
   `IGDThreadListOffMsysPaginationQuery` (primary, no cursor, the viewer's fbid if a past read showed it,
-  else `""`). One fallback per poll, never a loop.
+  else `""`). One fallback per read, never a loop.
 
 Still **unverified**:
 
@@ -157,7 +158,10 @@ Derived, and so also guesses:
 | `failed` | any other status 400 or above | |
 
 The rules are checked in that order, so a 429 whose body also says `feedback_required` is a rate limit.
-Either of the first two stops reading (one hour; completely); `signed-out` shows the sign-in row.
+Either of the first two stops reading (one hour; completely, until the reader confirms
+`instagram_resume`); `signed-out` makes tools and the status line say to sign in. A JSON answer whose
+own top-level `message` says "confirm it's you" is a `checkpoint` too (not a DM that says the words).
+Every one of these tells the session to stop and tell the reader, never to retry.
 
 ## 7. Plugin-level assumptions about the Helper
 
@@ -168,10 +172,13 @@ Either of the first two stops reading (one hour; completely); `signed-out` shows
   never read in bulk. Pictures are fetched with `credentials: "omit"` and no `cookies`, and come back as
   `bodyBase64` with a `content-type` header.
 - Pace: 5 s between commands, 50 % jitter, 90 commands an hour, all in the `instagram.com` lane. A cold
-  start is three commands (probe, tokens, inbox), a poll is one. A thread read is one or two (older page),
-  and up to ten more for pictures; a launch adds one for a shared post and one for its picture.
-- A send is `retry: "never"`: when the answer is lost the plugin does not send it again and does not keep
-  the draft.
+  start is four commands (probe, tokens, inbox, profile) for the status line, which is read again at most
+  every 15 minutes (two commands). A thread read is one or two (older page), and up to ten more for
+  pictures.
+- Every write is `retry: "never"` and goes out at most once a minute (`WRITE_GAP_MS`): when the answer is
+  lost the plugin does not send it again, and refuses the same write (same target, same text) for the
+  rest of the run.
+- A request with bytes (the photo upload) sends them as `bodyBase64`.
 
 ## 8. What the live check should record here
 
@@ -180,8 +187,57 @@ Either of the first two stops reading (one hour; completely); `signed-out` shows
 3. Whether Instagram refuses the omitted form fields (`__a`, `__d`, `__user`, ...), or the empty
    `device_id_for_iris_subscription`.
 4. Whether the folder words and the requests query are right.
-5. What a real send answer looks like (a successful send the plugin cannot parse is treated as possibly sent, and its draft is dropped).
+5. What a real send answer looks like (a successful send the plugin cannot parse is treated as possibly
+   sent, and is never sent again).
+7. The writes of section 9, after the first confirmed post and comment reply.
 6. Whether a story reply and a shared reel look as assumed.
+
+## 9. The writes (`web-write.ts`, `write-tools.ts`), captured 2026-10-14
+
+Every write is asked of the reader on a confirm card (`api.confirm`) showing the exact text, image path,
+target and request first; Cancel sends nothing and the tool answers "Not done: you cancelled".
+
+**How they were captured.** The Helper could not be reached from the worker that wrote this (no live
+`helper.fetch` was available to it), so **no live request was made**: no `rupload_igphoto` upload and,
+as required, no `media/configure` call. Instead Instagram's web bundles were fetched read-only, without
+cookies, from the signed-out `https://www.instagram.com/` page (six `static.cdninstagram.com/rsrc.php`
+bundles of 2026-10-14) and read:
+
+- `PolarisCreationAPI` (`configure`, `prepareConfigureMediaData`): a photo goes to
+  `PolarisInstapi.apiPost("/api/v1/media/configure/", {body})`, and a video to `configure_to_clips`. The
+  photo body is `archive_only`, `caption`, `clips_share_preview_to_feed: "1"`, `disable_comments: "0"`,
+  `like_and_view_counts_disabled: "0"`, `media_share_flow: "creation_flow"`, `source_type: "library"`,
+  `upload_id`, `video_subtitles_enabled: "0"`; every other field is only set for options this plugin does
+  not use (location, user tags, collaborators, cross-posting, scheduling) and undefined fields are
+  dropped (`PolarisAPIHelpers.buildAPIBody`). `upload_id` is what links configure to the upload. The
+  answer is read as `media` (`pk`, `code`) with `status: "ok"`.
+- `PolarisInstajax`: a non-GET to an Instagram API URL carries `X-CSRFToken`, `X-Instagram-AJAX`
+  (`InstagramWebPushInfo.rollout_hash`), `X-IG-App-ID`, `X-ASBD-ID`, `X-IG-WWW-Claim`, and the form gets
+  `jazoest` (the sprinkle token) and `fb_dtsg` added; the body is form-urlencoded. The page code
+  (`2026-10-c`) now reads `rollout_hash` as `ajax` (module, else inline `"rollout_hash":"…"`); when it is
+  missing the plugin sends `x-instagram-ajax: 1`.
+- The upload code (`rupload_igphoto`) is **not** in the bundles a signed-out page loads, so the upload
+  request is the web client's long-known shape: `POST https://www.instagram.com/rupload_igphoto/fb_uploader_<upload_id>`
+  with the raw bytes (`bodyBase64`), `content-type` and `x-entity-type` the image type, `x-entity-name:
+  fb_uploader_<upload_id>`, `x-entity-length` the byte count, `offset: 0`, and `x-instagram-rupload-params:
+  {"media_type":1,"upload_id":"<id>","upload_media_height":H,"upload_media_width":W}`. `upload_id` is the
+  time in ms. The answer is read as `{upload_id, status: "ok"}` and that `upload_id` goes to configure.
+- The comment reply (`POST /api/v1/web/comments/<media id>/add/`, form `comment_text`,
+  `replied_to_comment_id`) is also not in those bundles: it is the web client's known route. The answer is
+  read as `{id, status: "ok"}`.
+
+All of section 9 is **UNVERIFIED** until a live confirmed post and comment reply. To check, in this order,
+each with the reader watching: one upload alone (it publishes nothing) to see the rupload answer; then one
+post the reader confirms on the card; then one comment reply on their own post. Things to look at: whether
+Instagram takes a PNG upload (the web client may re-encode to JPEG before uploading), whether the upload
+wants `i.instagram.com` instead of `www` (that host is not in `helper.sites`), and whether configure wants
+fields the photo path above leaves out.
+
+`instagram_api` sends any method to a path under `www.instagram.com/api/` with the same headers (the
+write ones for a non-GET), and a `form` gets `fb_dtsg` and `jazoest` (and `av`, `lsd` for
+`/api/graphql`, plus the `x-fb-lsd` header) unless the caller gave them. Its answer goes back as the HTTP
+status and body, with the page's tokens removed, whatever the status; a checkpoint, a pause or signed-out
+still stops it as it stops every other request.
 
 ## Raw answers kept on a failure (`debug.ts`)
 

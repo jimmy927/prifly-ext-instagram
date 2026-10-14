@@ -92,6 +92,9 @@ const DEFAULT_ROUTES: Record<string, string> = {
   "media.info": "media",
   "media.comments": "comments",
   "media.child_comments": "child-comments",
+  "web.comments.add": "comment-ok",
+  rupload_igphoto: "upload-ok",
+  "media.configure": "configure-ok",
   picture: "picture",
 };
 
@@ -114,7 +117,9 @@ function routeKey(request: HelperFetchRequest): string {
   }
   if (/\/child_comments\/$/.test(url.pathname)) return "media.child_comments";
   if (/\/media\/[^/]+\/comments\/$/.test(url.pathname)) return "media.comments";
-  if (/\/media\/[^/]+\/info\/$/.test(url.pathname)) return "media.info";
+  if (/^\/api\/v1\/web\/comments\/[^/]+\/add\/$/.test(url.pathname)) return "web.comments.add";
+  if (url.pathname.startsWith("/rupload_igphoto/")) return "rupload_igphoto";
+  if (url.pathname === "/api/v1/media/configure/") return "media.configure";
   if (/\/feed\/user\/[^/]+\/$/.test(url.pathname)) return "feed.user";
   if (/\/users\/[^/]+\/info\/$/.test(url.pathname)) return "users.info";
   return url.pathname;

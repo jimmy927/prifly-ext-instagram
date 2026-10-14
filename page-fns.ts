@@ -75,8 +75,10 @@ export function pageProbe(win: PageWindow, doc: PageDocument, args: ProbeArgs) {
 }
 
 /**
- * `{version, fb_dtsg, lsd, deviceId, jazoest, csrf, userId, docIds: {friendlyName: id}}`: the tokens
- * the GraphQL form carries, the page's MQTT web device id (the inbox query sends it), the cookies that are readable, and the doc ids this page itself uses.
+ * `{version, fb_dtsg, lsd, deviceId, jazoest, ajax, csrf, userId, docIds: {friendlyName: id}}`: the
+ * tokens the GraphQL form carries, the page's MQTT web device id (the inbox query sends it), its
+ * rollout hash (the `x-instagram-ajax` header of a write), the cookies that are readable, and the doc
+ * ids this page itself uses.
  */
 export function pageTokens(win: PageWindow, doc: PageDocument, args: TokensArgs) {
   const tokenOf = (name: string): string => {
@@ -102,6 +104,10 @@ export function pageTokens(win: PageWindow, doc: PageDocument, args: TokensArgs)
     clientOf("MqttWebDeviceID") ||
     scan(/"IGDMqttWebDeviceID",\[\],\{"clientId":"([^"]+)"/) ||
     scan(/"MqttWebDeviceID",\[\],\{"clientId":"([^"]+)"/);
+  const push = pageNeed(win, "InstagramWebPushInfo") as { rollout_hash?: unknown } | null;
+  const ajax =
+    (typeof push?.rollout_hash === "string" ? push.rollout_hash : "") ||
+    scan(/"rollout_hash":"([^"]+)"/);
   let sum = 0;
   for (let i = 0; i < fbDtsg.length; i++) sum += fbDtsg.charCodeAt(i);
   const docIds: Record<string, string> = {};
@@ -116,6 +122,7 @@ export function pageTokens(win: PageWindow, doc: PageDocument, args: TokensArgs)
     lsd,
     deviceId,
     jazoest: fbDtsg === "" ? "" : `2${sum}`,
+    ajax,
     csrf: pageCookie(doc, "csrftoken"),
     userId: pageCookie(doc, "ds_user_id"),
     docIds,

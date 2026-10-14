@@ -1,12 +1,16 @@
-/** Words about a conversation: its address, a transcript of its messages, and its pictures on disk. */
+/** Words about a conversation: its name and address, a transcript of its messages, its pictures on disk. */
 
-import type { Message } from "./parse";
-
-export const INLINE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
-export type InlineType = (typeof INLINE_TYPES)[number];
+import type { Message, ThreadRow } from "./parse";
 
 export function threadUrl(id: string): string {
   return `https://www.instagram.com/direct/t/${encodeURIComponent(id)}/`;
+}
+
+/** "@ada" for a one-to-one, the group's title for a group, `fallback` for a thread not read yet. */
+export function nameOf(row: ThreadRow | undefined, fallback: string): string {
+  if (row === undefined) return fallback;
+  const handle = row.usernames[0];
+  return !row.isGroup && handle !== undefined ? `@${handle}` : row.name;
 }
 
 /** A thread id as a folder name. */
@@ -60,13 +64,5 @@ export function transcript(messages: Message[], saved: Map<string, Saved> = new 
       ].filter((line) => line !== "");
       return `${head(message)}: ${lines.join("\n")}`;
     })
-    .join("\n");
-}
-
-/** The same, every line quoted with `> `, for a prompt. */
-export function quoted(messages: Message[], saved: Map<string, Saved> = new Map()): string {
-  return transcript(messages, saved)
-    .split("\n")
-    .map((line) => `> ${line}`)
     .join("\n");
 }

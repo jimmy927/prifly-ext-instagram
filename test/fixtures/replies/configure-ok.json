@@ -1,0 +1,16 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/v1/media/configure/",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "media": {
+      "pk": "3500000000000001111",
+      "id": "3500000000000001111_1001",
+      "code": "DNewPost123",
+      "media_type": 1,
+      "caption": { "text": "A kitten." }
+    },
+    "upload_id": "1791720100000",
+    "status": "ok"
+  }
+}

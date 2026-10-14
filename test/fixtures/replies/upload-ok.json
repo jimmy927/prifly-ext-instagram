@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/rupload_igphoto/fb_uploader_1791720100000",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "upload_id": "1791720100000",
+    "xsharing_nonces": {},
+    "status": "ok"
+  }
+}
