@@ -68,6 +68,7 @@ type StatusRead =
 export class Instagram {
   lastError = "";
   private inboxRun: Promise<string | null> | null = null;
+  private inboxRunHasRequests = false;
   private statusRun: Promise<void> | null = null;
   private statusReadAt: number | null = null;
   private lastStatus: StatusRead | null = null;
@@ -220,9 +221,16 @@ export class Instagram {
   // -------------------------------------------------------------------------------------------
   // Reads.
 
-  /** Reads the first page of the inbox; concurrent callers share one read. Null, or why it failed. */
-  private inboxNow(withRequests: boolean): Promise<string | null> {
+  /**
+   * Reads the first page of the inbox; concurrent callers share one read. Null, or why it failed.
+   * A caller that wants the Requests folder waits for a running read without it, then reads again.
+   */
+  private async inboxNow(withRequests: boolean): Promise<string | null> {
+    while (this.inboxRun !== null && withRequests && !this.inboxRunHasRequests) {
+      await this.inboxRun;
+    }
     if (this.inboxRun === null) {
+      this.inboxRunHasRequests = withRequests;
       this.inboxRun = this.readInbox(withRequests)
         .catch((caught: unknown) => (caught instanceof Error ? caught.message : String(caught)))
         .then((failed) => {
@@ -234,7 +242,7 @@ export class Instagram {
           this.inboxRun = null;
         });
     }
-    return this.inboxRun;
+    return await this.inboxRun;
   }
 
   private async readInbox(withRequests: boolean): Promise<string | null> {

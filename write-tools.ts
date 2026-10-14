@@ -211,9 +211,12 @@ export function rawCall(args: Record<string, unknown>): RawCall {
   const method = typeof args["method"] === "string" ? args["method"].toUpperCase() : "GET";
   if (!METHODS.includes(method)) throw new Error(`method must be one of ${METHODS.join(", ")}.`);
   const path = text(args, "path");
-  if (!/^\/api\/[A-Za-z0-9_\-./:,%@]*$/.test(path) || path.includes("..") || path.includes("//")) {
+  // The URL parser resolves `..` and `%2e%2e` segments, so the path it sends is what is checked.
+  const sent = new URL(rawUrl({ method, path, query: {} })).pathname;
+  const plain = /^\/api\/[A-Za-z0-9_\-./:,%@]*$/.test(path);
+  if (!plain || path.includes("..") || path.includes("//") || sent !== path) {
     throw new Error(
-      "path must start with /api/ (www.instagram.com/api/...), with the query in `query`, not in the path.",
+      "path must start with /api/ (www.instagram.com/api/...), with no `..` segment, plain or encoded, and the query in `query`, not in the path.",
     );
   }
   const body = args["body"] === undefined ? undefined : text(args, "body");

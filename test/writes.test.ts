@@ -252,6 +252,58 @@ test("instagram_post uploads the bytes to rupload_igphoto, then configures that 
   });
 });
 
+/** A JPEG stored `width`×`height` with an EXIF orientation (big-endian TIFF, one IFD entry). */
+function turnedJpeg(width: number, height: number, orientation: number): Buffer {
+  const tiff = Buffer.alloc(8 + 2 + 12 + 4);
+  tiff.write("MM", 0, "latin1");
+  tiff.writeUInt16BE(42, 2);
+  tiff.writeUInt32BE(8, 4);
+  tiff.writeUInt16BE(1, 8);
+  tiff.writeUInt16BE(0x0112, 10);
+  tiff.writeUInt16BE(3, 12);
+  tiff.writeUInt32BE(1, 14);
+  tiff.writeUInt16BE(orientation, 18);
+  const data = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, data.length + 2]), data]);
+  const plain = jpeg(width, height);
+  return Buffer.concat([plain.subarray(0, 2), app1, plain.subarray(2)]);
+}
+
+test("a JPEG turned by its EXIF orientation is measured as shown", async () => {
+  h = await start();
+  watchCards(h, true);
+  // Stored 1350 wide and 1080 tall, shown turned a quarter: 1080×1350, a 4:5 portrait.
+  const path = await picture(h, "turned.jpg", turnedJpeg(1350, 1080, 6));
+  await h.api.callTool("instagram_post", { path });
+  const [up] = h.helper.fetches("rupload_igphoto");
+  expect(JSON.parse(up?.headers["x-instagram-rupload-params"] ?? "{}")).toMatchObject({
+    upload_media_height: 1350,
+    upload_media_width: 1080,
+  });
+  // Stored 1000 wide and 2000 tall but shown turned: 2000×1000, too wide.
+  await h.clock.advance(61 * SECOND, h.settle);
+  const wide = await picture(h, "wide.jpg", turnedJpeg(1000, 2000, 8));
+  await expect(h.api.callTool("instagram_post", { path: wide })).rejects.toThrow("2000×1000");
+});
+
+test("a REST write whose answer happens to say a stale-doc word is read, never sent twice", async () => {
+  h = await start();
+  watchCards(h, true);
+  h.helper.replyOnce("web.comments.add", {
+    status: 200,
+    url: "https://www.instagram.com/api/v1/web/comments/34/add/",
+    headers: { "content-type": "application/json" },
+    body: { id: "1790", text: "error 1357004 persisted query", errors: [], status: "ok" },
+  });
+  const out = await h.api.callTool("instagram_comment_reply", {
+    mediaId: "34",
+    commentId: "179",
+    text: "error 1357004 persisted query",
+  });
+  expect(out).toContain("comment id 1790");
+  expect(h.helper.fetches("web.comments.add")).toHaveLength(1);
+});
+
 test("a PNG goes up as a PNG", async () => {
   h = await start();
   watchCards(h, true);
@@ -370,12 +422,19 @@ test("instagram_api refuses paths outside /api/ and bodies on a GET", async () =
   const bad: [Record<string, unknown>, string][] = [
     [{ path: "/accounts/edit/" }, "path must start with /api/"],
     [{ path: "/api/../accounts/" }, "path must start with /api/"],
+    [{ path: "/api/%2e%2e/accounts/" }, "path must start with /api/"],
+    [{ path: "/api/%2E%2E/x" }, "path must start with /api/"],
+    [{ path: "/api/v1/%2e/x/" }, "path must start with /api/"],
     [{ path: "/api/v1/x/?a=1" }, "path must start with /api/"],
     [{ path: "/api/v1/x/", body: "a=1" }, "A GET carries no body"],
     [{ method: "POST", path: "/api/v1/x/", body: "a", form: { a: 1 } }, "not both"],
     [{ method: "TRACE", path: "/api/v1/x/" }, "method must be one of"],
   ];
+  const before = h.helper.fetches().length;
   for (const [args, said] of bad) {
     await expect(h.api.callTool("instagram_api", args)).rejects.toThrow(said);
   }
+  // Nothing went out for any of them: only the status line's two reads.
+  expect(h.helper.fetches()).toHaveLength(before);
+  expect(h.api.confirms).toEqual([]);
 });

@@ -1,8 +1,8 @@
 /**
  * A local picture for `instagram_post`, checked before the reader is asked: it exists, it is a JPEG or
  * a PNG by its own bytes (not its name), it is not too big, and its shape is one Instagram's feed takes
- * without cropping (from 4:5 tall to 1.91:1 wide). The width and height go into the upload's
- * `x-instagram-rupload-params`.
+ * without cropping (from 4:5 tall to 1.91:1 wide). The width and height, as shown (a JPEG's EXIF
+ * orientation turns them), go into the upload's `x-instagram-rupload-params`.
  */
 
 import { readFile, stat } from "node:fs/promises";
@@ -43,9 +43,32 @@ function isFrame(marker: number): boolean {
   return marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
 }
 
-/** A JPEG's size, from its first start-of-frame segment. */
+/**
+ * The EXIF orientation (1 to 8) of an APP1 segment whose data starts at `start`, or 1 when it has
+ * none. 5 to 8 mean the picture is shown turned a quarter, so its width and height swap.
+ */
+export function exifOrientation(bytes: Buffer, start: number, end: number): number {
+  if (end > bytes.length || bytes.toString("latin1", start, start + 6) !== "Exif\0\0") return 1;
+  const tiff = start + 6;
+  const order = bytes.toString("latin1", tiff, tiff + 2);
+  if (order !== "II" && order !== "MM") return 1;
+  const little = order === "II";
+  const u16 = (at: number) => (little ? bytes.readUInt16LE(at) : bytes.readUInt16BE(at));
+  const u32 = (at: number) => (little ? bytes.readUInt32LE(at) : bytes.readUInt32BE(at));
+  const ifd = tiff + u32(tiff + 4);
+  if (ifd + 2 > end) return 1;
+  const count = u16(ifd);
+  for (let i = 0; i < count && ifd + 2 + i * 12 + 12 <= end; i++) {
+    const entry = ifd + 2 + i * 12;
+    if (u16(entry) === 0x0112) return u16(entry + 8);
+  }
+  return 1;
+}
+
+/** A JPEG's size as shown: its first start-of-frame segment, turned by its EXIF orientation. */
 export function jpegSize(bytes: Buffer): { width: number; height: number } | null {
   let at = 2;
+  let orientation = 1;
   while (at + 9 <= bytes.length) {
     if (bytes[at] !== 0xff) return null;
     const marker = bytes[at + 1] ?? 0;
@@ -53,10 +76,16 @@ export function jpegSize(bytes: Buffer): { width: number; height: number } | nul
       at++;
       continue;
     }
+    const length = bytes.readUInt16BE(at + 2);
+    if (marker === 0xe1) orientation = exifOrientation(bytes, at + 4, at + 2 + length);
     if (isFrame(marker)) {
-      return { height: bytes.readUInt16BE(at + 5), width: bytes.readUInt16BE(at + 7) };
+      const height = bytes.readUInt16BE(at + 5);
+      const width = bytes.readUInt16BE(at + 7);
+      return orientation >= 5 && orientation <= 8
+        ? { width: height, height: width }
+        : { width, height };
     }
-    at += 2 + bytes.readUInt16BE(at + 2);
+    at += 2 + length;
   }
   return null;
 }

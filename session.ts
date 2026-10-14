@@ -20,7 +20,14 @@ import { parseBody } from "./parse";
 import { type Probe, parseProbe, parseTokens } from "./parse-page";
 import { type Access, STOP } from "./problem";
 import type { PauseReason, State } from "./state";
-import { type Creds, classify, graphqlError, type Recipe, refusedMessage } from "./web";
+import {
+  type Classification,
+  type Creds,
+  classify,
+  graphqlError,
+  type Recipe,
+  refusedMessage,
+} from "./web";
 
 export const HOUR_MS = 60 * 60_000;
 
@@ -43,6 +50,16 @@ export type WebDeps = {
   save: () => Promise<void>;
   changed: () => void;
 };
+
+/**
+ * What a reply means for this request. Only a request that named a doc id can have a stale one; for
+ * any other (a REST write above all) the words are just text, and calling them stale would ask again.
+ */
+function kindOf(request: HelperFetchRequest, reply: Fetched): Classification {
+  const kind = classify(reply);
+  if (kind !== "doc-stale" || new URLSearchParams(request.body ?? "").has("doc_id")) return kind;
+  return reply.status >= 400 ? "failed" : "ok";
+}
 
 export class Web {
   access: Access = "unknown";
@@ -183,7 +200,7 @@ export class Web {
       this.creds.csrf = reply.cookies["csrftoken"] || this.creds.csrf;
       this.creds.userId = reply.cookies["ds_user_id"] || this.creds.userId;
     }
-    const kind = classify(reply);
+    const kind = kindOf(request, reply);
     const handBack = recipe.anyStatus === true && (kind === "failed" || kind === "server-error");
     if (kind === "ok" || handBack) return await this.read(recipe, request, reply);
     if (kind === "server-error") return await this.refused(recipe, request, reply);

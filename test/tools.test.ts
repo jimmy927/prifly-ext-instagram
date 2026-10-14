@@ -103,6 +103,17 @@ test("requests are listed only with readRequests on", async () => {
   expect(await h.api.callTool("instagram_inbox", {})).not.toContain("request");
 });
 
+test("a tool that wants the requests does not settle for a status read running without them", async () => {
+  h = await start({ settings: { readRequests: true } });
+  // The 15-minute status read starts (primary inbox only) and is not waited for.
+  await h.clock.advance(15 * 60 * SECOND, async () => undefined);
+  const out = await h.api.callTool("instagram_inbox", {});
+  await h.settle();
+  expect(out).toContain("direct, request |");
+  expect(h.helper.fetches("PolarisDirectInboxQuery")).toHaveLength(3);
+  expect(h.helper.fetches("IGDThreadListOffMsysPaginationQuery")).toHaveLength(1);
+});
+
 test("instagram_thread reads one DM: oldest first, shared post and pictures, with paths", async () => {
   h = await start();
   const out = await h.api.callTool("instagram_thread", { id: ADA });

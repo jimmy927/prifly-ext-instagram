@@ -189,8 +189,8 @@ Every one of these tells the session to stop and tell the reader, never to retry
 4. Whether the folder words and the requests query are right.
 5. What a real send answer looks like (a successful send the plugin cannot parse is treated as possibly
    sent, and is never sent again).
-7. The writes of section 9, after the first confirmed post and comment reply.
 6. Whether a story reply and a shared reel look as assumed.
+7. The writes of section 9, after the first confirmed post and comment reply.
 
 ## 9. The writes (`web-write.ts`, `write-tools.ts`), captured 2026-10-14
 
