@@ -56,7 +56,7 @@ async function kitten(harness: Harness): Promise<string> {
   return await picture(harness, "kitten.jpg", jpeg(1080, 1350));
 }
 
-/** The summary is one plain sentence: no URL, no long numeric id, no JSON. */
+/** The summary is one plain sentence: no URL, no long numeric id, no JSON. The content has no URL or id of 8+ digits. */
 function expectPlain(card: ConfirmSpec | undefined): void {
   expect(card?.summary).toBeDefined();
   expect(card?.summary).not.toMatch(/https?:\/\/|\/api\/|\d{5,}|[{}[\]]/);
@@ -76,7 +76,7 @@ test("instagram_send asks first, then sends the text once, directly, never retri
   expectPlain(card);
   expect(card?.content).toContain("On it.\nBack soon.");
   expect(card?.content).toContain("@ada.codes");
-  expect(card?.details).not.toContain("On it.");
+  expect(card?.details).toContain("On it.\nBack soon.");
   expect(card?.details).toContain(`https://www.instagram.com/direct/t/${ADA}/`);
   expect(card?.details).toContain("IGDirectTextSendMutation");
   const sends = h.helper.fetches(SENDS);
@@ -181,7 +181,7 @@ test("instagram_comment_reply asks, then posts the web client's comment form", a
   );
   expectPlain(seen.cards[0]);
   expect(seen.cards[0]?.content).toContain("@ada.codes yes, iPhone too.");
-  expect(seen.cards[0]?.content).toContain("a comment by @ada.codes");
+  expect(seen.cards[0]?.content).toContain("Your reply mentions @ada.codes");
   expect(seen.cards[0]?.details).toContain("comment 17900000000000001");
   expect(seen.cards[0]?.details).toContain("media id 3400000000000009999");
   const [call] = h.helper.fetches("web.comments.add");
@@ -220,6 +220,7 @@ test("instagram_post uploads the bytes to rupload_igphoto, then configures that 
   expect(card?.content).toContain("A kitten.");
   expect(card?.content).not.toContain(path);
   expect(card?.details).toContain(`Image: ${path}`);
+  expect(card?.details).toContain("A kitten.");
   expect(card?.details).toContain("JPEG, 1080×1350");
   expect(card?.details).toContain(
     `https://www.instagram.com/rupload_igphoto/fb_uploader_${uploadId}`,
@@ -418,7 +419,7 @@ test("instagram_api asks before any other method, showing the request, then send
   expect(out).toBe('HTTP 200 (application/json)\n{"status":"ok"}');
   expectPlain(seen.cards[0]);
   expect(seen.cards[0]?.content).toContain("container_module");
-  expect(seen.cards[0]?.content).not.toContain("/api/");
+  expect(seen.cards[0]?.content).toContain("Endpoint: POST /api/v1/web/likes/34/like/");
   expect(seen.cards[0]?.content).not.toContain("feed_timeline");
   expect(seen.cards[0]?.details).toContain(
     "POST https://www.instagram.com/api/v1/web/likes/34/like/",

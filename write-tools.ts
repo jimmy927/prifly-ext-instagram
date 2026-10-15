@@ -88,6 +88,8 @@ async function sendDm(ig: Instagram, args: Record<string, unknown>): Promise<str
     details: [
       `Thread: ${threadId} (${threadUrl(threadId)})`,
       "Request: POST https://www.instagram.com/api/graphql (IGDirectTextSendMutation)",
+      "",
+      body,
     ].join("\n"),
   });
   if (!ok) return CANCELLED;
@@ -100,10 +102,10 @@ async function sendDm(ig: Instagram, args: Record<string, unknown>): Promise<str
   });
 }
 
-/** "Replying to @ada.codes's comment." when the reply opens with a mention, as Instagram's own reply does. */
+/** "Your reply mentions @ada.codes." when the reply opens with a mention, as Instagram's own reply does. The plugin does not know who wrote the comment, so it says only what the text shows. */
 function mentioned(body: string): string {
   const handle = /^@([A-Za-z0-9._]+)/.exec(body)?.[1];
-  return handle === undefined ? "" : `Replying to a comment by @${handle}.\n\n`;
+  return handle === undefined ? "" : `Your reply mentions @${handle}.\n\n`;
 }
 
 async function replyToComment(ig: Instagram, args: Record<string, unknown>): Promise<string> {
@@ -122,6 +124,8 @@ async function replyToComment(ig: Instagram, args: Record<string, unknown>): Pro
       `Post: media id ${mediaId}`,
       `Replying to: comment ${commentId}`,
       `Request: POST https://www.instagram.com/api/v1/web/comments/${mediaId}/add/`,
+      "",
+      body,
     ].join("\n"),
   });
   if (!ok) return CANCELLED;
@@ -176,6 +180,9 @@ async function post(ig: Instagram, args: Record<string, unknown>): Promise<strin
     details: [
       `Image: ${path}`,
       `  ${kind}, ${picture.width}×${picture.height}, ${Math.ceil(picture.bytes.length / 1024)} KB`,
+      "Caption:",
+      caption === "" ? "(no caption)" : caption,
+      "",
       "Requests:",
       `1. POST ${uploadUrl(uploadId)} (the image; publishes nothing)`,
       "2. POST https://www.instagram.com/api/v1/media/configure/ (publishes it with the caption)",
@@ -262,7 +269,7 @@ function describeCall(call: RawCall): string {
       : call.body === undefined
         ? "It sends no body."
         : "It sends a request body (shown under Details).";
-  return `${verb === undefined ? call.method : verb} request to Instagram's internal web API, as you, signed in on instagram.com.\n${sends}\nThe exact request is under Details.`;
+  return `${verb === undefined ? call.method : verb} request to Instagram's internal web API, as you, signed in on instagram.com.\nEndpoint: ${call.method} ${call.path}\n${sends}\nThe exact request is under Details.`;
 }
 
 async function api(ig: Instagram, args: Record<string, unknown>): Promise<string> {
@@ -295,8 +302,9 @@ async function resume(ig: Instagram): Promise<string> {
     title: "Let prifly use Instagram again",
     summary: "Have you answered Instagram's “confirm it's you” check in your browser?",
     content:
-      "Instagram stopped this account with a checkpoint, so prifly has read and sent nothing since.\nConfirm only after you answered the check yourself on instagram.com.\nprifly then reads your inbox once to see whether it is cleared.",
-    details: "prifly reads your inbox once after Confirm to see whether the check is cleared.",
+      "Instagram stopped this account with a checkpoint, so prifly has read and sent nothing since.\nConfirm only after you answered the check yourself on instagram.com.",
+    details:
+      "After Confirm, prifly reads your inbox once to see whether the check is cleared.\nIf it is not, writes stay stopped.",
   });
   if (!ok) return CANCELLED;
   await ig.resume();
