@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PAGE_VERSION } from "../page";
+import { PAGE_VERSION } from "../parse-html";
 import { type Harness, MIN, start } from "./harness";
 
 let h: Harness | undefined;
@@ -41,7 +41,7 @@ test("a reply in an unknown shape is kept with what is needed to fix the parser"
   expect(file["status"]).toBe(200);
   expect(file["url"]).toBe(API);
   expect(file["friendlyName"]).toBe("PolarisDirectInboxQuery");
-  expect(file["docId"]).toBe("27262915580045003");
+  expect(file["docId"]).toBe("27909866362025854");
   expect(file["pageVersion"]).toBe(PAGE_VERSION);
   expect(typeof file["at"]).toBe("number");
   expect(file["headers"]).toEqual({ "content-type": "application/json", "x-test": "yes" });
@@ -98,11 +98,11 @@ test("no token is written, not even one the answer echoes", async () => {
     before: (helper) =>
       helper.replyOnce(
         "PolarisDirectInboxQuery",
-        odd({ echo: "NAcTestDtsgToken AVqTestLsd csrf-from-page", fine: "kept" }),
+        odd({ echo: "NAcTestDtsgToken AVqTestLsd csrf-from-cookie", fine: "kept" }),
       ),
   });
   const text = await readFile(join(h.folder, "debug", "PolarisDirectInboxQuery.json"), "utf8");
-  for (const secret of ["NAcTestDtsgToken", "AVqTestLsd", "csrf-from-page"]) {
+  for (const secret of ["NAcTestDtsgToken", "AVqTestLsd", "csrf-from-cookie"]) {
     expect(text).not.toContain(secret);
   }
   expect(text).toContain("fine");

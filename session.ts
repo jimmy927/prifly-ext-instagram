@@ -1,6 +1,7 @@
 /**
- * Talking to Instagram for the plugin: the page's tokens and doc ids (read in the tab, kept in memory
- * until Instagram says they are stale or the reader signed out), one request at a time through the
+ * Talking to Instagram for the plugin: the page's tokens and doc ids (read from a fetch of the home
+ * page, never a tab; kept in memory until Instagram says they are stale or the reader signed out), one
+ * request at a time through the
  * Helper, and what each kind of answer does:
  *
  *  - signed-out: forget the tokens; tools and the status line say to sign in.
@@ -15,15 +16,15 @@
 import type { ExtensionApi, HelperFetchRequest } from "@prifly/extension-api";
 import { keepRaw } from "./debug";
 import type { FailKind, Fetched, Helper } from "./helper";
-import { PAGE_VERSION, probeCode, tokensCode } from "./page";
 import { parseBody } from "./parse";
-import { type Probe, parseProbe, parseTokens } from "./parse-page";
+import { bundleUrls, findDocIds, HOME_URL, type Home, PAGE_VERSION, readHome } from "./parse-html";
 import { type Access, STOP } from "./problem";
 import type { PauseReason, State } from "./state";
 import {
   type Classification,
   type Creds,
   classify,
+  DOC_NAMES,
   graphqlError,
   type Recipe,
   refusedMessage,
@@ -135,44 +136,79 @@ export class Web {
     this.deps.changed();
   }
 
-  /** Reads whether the tab is signed in; a checkpoint is remembered and stops everything. */
-  async probe(): Promise<Read<Probe>> {
-    const stopped = this.guard();
-    if (stopped !== null) return stopped;
-    const out = await this.deps.helper.run(probeCode(), { retry: "safe" });
-    if (!out.ok) return out;
-    const probe = parseProbe(out.value);
-    if (probe === null) {
+  /**
+   * Fetches the home page and reads it: whether the reader is signed in, in a checkpoint or signed
+   * out, and, when signed in, the tokens and doc ids (kept as the credentials). A checkpoint is
+   * remembered and stops everything.
+   */
+  private async loadHome(): Promise<Read<Home>> {
+    const sent = await this.deps.helper.fetch({ url: HOME_URL }, { retry: "safe" });
+    if (!sent.ok) return sent;
+    const reply = sent.value;
+    if (reply.status === 429) return await this.refuse("rate-limited", "the home page", 429);
+    if (reply.status >= 400) return await this.refuse("failed", "the home page", reply.status);
+    const home = readHome(reply, DOC_NAMES);
+    this.access = home.state;
+    if (home.state === "checkpoint") await this.setCheckpoint();
+    if (home.state === "signed-out") this.creds = null;
+    if (home.state !== "signed-in") return { ok: true, value: home };
+    if (home.tokens === null) {
       return {
         ok: false,
         kind: "unreadable",
-        message: `Instagram's page gave an answer this plugin cannot read (page code ${PAGE_VERSION}).`,
+        message: `Instagram's page gave tokens this plugin cannot read (page version ${PAGE_VERSION}).`,
       };
     }
-    this.access = probe.state;
-    if (probe.state === "checkpoint") await this.setCheckpoint();
-    if (probe.state === "signed-out") this.creds = null;
-    return { ok: true, value: probe };
+    const docIds = await this.docIdsOf(reply.body, home.tokens.docIds);
+    this.creds = { ...home.tokens, docIds };
+    return { ok: true, value: home };
+  }
+
+  /**
+   * The doc ids the page itself names, then, for those still missing, the ones in the script bundles
+   * it references (fetched without cookies, a few at most, none failing the read). What stays missing
+   * falls back to `FALLBACK_DOC_IDS`.
+   */
+  private async docIdsOf(
+    html: string,
+    found: Record<string, string>,
+  ): Promise<Record<string, string>> {
+    let ids = found;
+    for (const url of bundleUrls(html)) {
+      if (DOC_NAMES.every((name) => ids[name] !== undefined)) break;
+      const bundle = await this.deps.helper.fetch(
+        { url, credentials: "omit" },
+        { retry: "safe", cookies: false },
+      );
+      if (bundle.ok && bundle.value.status < 400)
+        ids = findDocIds(bundle.value.body, DOC_NAMES, ids);
+    }
+    return ids;
+  }
+
+  /** Reads whether the reader is signed in (one fetch of the home page, which also reads the tokens). */
+  async probe(): Promise<Read<Home>> {
+    const stopped = this.guard();
+    if (stopped !== null) return stopped;
+    return await this.loadHome();
   }
 
   /** The page's tokens and doc ids, read once and kept until they go stale. */
   async ensureCreds(): Promise<Read<Creds>> {
     if (this.creds !== null) return { ok: true, value: this.creds };
-    const out = await this.deps.helper.run(tokensCode(), { retry: "safe" });
-    if (!out.ok) return out;
-    const tokens = parseTokens(out.value);
-    if (tokens === null) {
-      return {
-        ok: false,
-        kind: "unreadable",
-        message: `Instagram's page gave tokens this plugin cannot read (page code ${PAGE_VERSION}).`,
-      };
-    }
-    if (tokens.userId === "") {
-      this.access = "signed-out";
+    const home = await this.loadHome();
+    if (!home.ok) return home;
+    if (home.value.state === "signed-out") {
       return { ok: false, kind: "signed-out", message: "Not signed in to Instagram." };
     }
-    this.creds = { ...tokens };
+    if (home.value.state === "checkpoint") {
+      return {
+        ok: false,
+        kind: "checkpoint",
+        message: `Instagram wants the reader to confirm it is them (a checkpoint); prifly reads and writes nothing until they do. ${STOP}`,
+      };
+    }
+    if (this.creds === null) return { ok: false, kind: "failed", message: "No tokens." };
     return { ok: true, value: this.creds };
   }
 
@@ -233,7 +269,7 @@ export class Web {
       value = json === null ? null : recipe.parse(json);
     }
     if (value !== null) return { ok: true, value };
-    const message = `Instagram's answer to ${recipe.name} was not in a shape this plugin can read (page code ${PAGE_VERSION}).`;
+    const message = `Instagram's answer to ${recipe.name} was not in a shape this plugin can read (page version ${PAGE_VERSION}).`;
     const kept = await this.keep(recipe, request, reply);
     const where = kept === null ? "" : ` The raw answer is in ${kept}.`;
     return { ok: false, kind: "unreadable", message: message + where };

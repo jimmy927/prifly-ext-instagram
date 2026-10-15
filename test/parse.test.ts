@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { dig, parseBody } from "../parse";
 import { mediaIdOfCode, parseInbox, parseSent, parseThread } from "../parse-dm";
-import { parseProbe, parseTokens } from "../parse-page";
 import { parseChildComments, parseComments, parseMe, parsePosts } from "../parse-rest";
 import { emptyState, parseState } from "../state";
 import { loadReply } from "./fake-helper";
@@ -221,30 +220,6 @@ test("a body may carry Instagram's anti-JSON prefix, and a body that is not JSON
   expect(parseBody(undefined)).toBeNull();
   expect(dig({ a: { b: 1 } }, "a", "b")).toBe(1);
   expect(dig({ a: 1 }, "a", "b")).toBeNull();
-});
-
-test("page results: a probe needs a known state, tokens need fb_dtsg and lsd, doc ids must look like ids", () => {
-  expect(parseProbe({ state: "signed-in", username: "a", userId: 5 })).toEqual({
-    state: "signed-in",
-    username: "a",
-    userId: "5",
-  });
-  expect(parseProbe({ state: "weird" })).toBeNull();
-  expect(parseProbe(null)).toBeNull();
-  const tokens = parseTokens({
-    fb_dtsg: "d",
-    lsd: "l",
-    jazoest: "2100",
-    csrf: "c",
-    userId: "1001",
-    docIds: { Good: "12345678", Bad: "abc", AlsoBad: {} },
-  });
-  expect(tokens?.docIds).toEqual({ Good: "12345678" });
-  // A page that showed no rollout hash leaves it empty; the write headers fall back.
-  expect(tokens?.ajax).toBe("");
-  expect(parseTokens({ fb_dtsg: "d", lsd: "l", ajax: "1028" })?.ajax).toBe("1028");
-  expect(parseTokens({ fb_dtsg: "", lsd: "l" })).toBeNull();
-  expect(parseTokens("x")).toBeNull();
 });
 
 test("a damaged state file starts empty; a good one keeps what it can and drops old fields", () => {

@@ -46,7 +46,7 @@ function watchCards(
   const seen = { cards: [] as ConfirmSpec[], fetchesThen: [] as number[] };
   harness.api.api.confirm = async (spec) => {
     seen.cards.push(spec);
-    seen.fetchesThen.push(harness.helper.fetches().length);
+    seen.fetchesThen.push(harness.helper.requests().length);
     return answer;
   };
   return seen;
@@ -66,7 +66,7 @@ function expectPlain(card: ConfirmSpec | undefined): void {
 test("instagram_send asks first, then sends the text once, directly, never retried", async () => {
   h = await start();
   const seen = watchCards(h, true);
-  const before = h.helper.fetches().length;
+  const before = h.helper.requests().length;
   const out = await h.api.callTool("instagram_send", { threadId: ADA, text: "On it.\nBack soon." });
   expect(out).toBe("Sent to @ada.codes (message id mid.sent.1). Do not send it again.");
   expect(seen.fetchesThen).toEqual([before]);
@@ -192,7 +192,7 @@ test("instagram_comment_reply asks, then posts the web client's comment form", a
     comment_text: "@ada.codes yes, iPhone too.",
     replied_to_comment_id: "17900000000000001",
     fb_dtsg: "NAcTestDtsgToken",
-    jazoest: "25011",
+    jazoest: "21573",
   });
   expect(call?.headers).toMatchObject({
     "content-type": "application/x-www-form-urlencoded",
@@ -228,7 +228,7 @@ test("instagram_post uploads the bytes to rupload_igphoto, then configures that 
   expect(card?.details).toContain("https://www.instagram.com/api/v1/media/configure/");
   expect(seen.fetchesThen).toEqual([2]);
 
-  const writes = h.helper.fetches().slice(2);
+  const writes = h.helper.requests().slice(2);
   expect(writes.map((c) => c.key)).toEqual(["rupload_igphoto", "media.configure"]);
   const [up, configure] = writes;
   expect(up?.url).toBe(`https://www.instagram.com/rupload_igphoto/fb_uploader_${uploadId}`);
@@ -265,7 +265,7 @@ test("instagram_post uploads the bytes to rupload_igphoto, then configures that 
     upload_id: uploadId,
     video_subtitles_enabled: "0",
     fb_dtsg: "NAcTestDtsgToken",
-    jazoest: "25011",
+    jazoest: "21573",
   });
 });
 
@@ -432,7 +432,7 @@ test("instagram_api asks before any other method, showing the request, then send
   expect(call?.form).toEqual({
     container_module: "feed_timeline",
     fb_dtsg: "NAcTestDtsgToken",
-    jazoest: "25011",
+    jazoest: "21573",
   });
   expect(call?.headers["x-instagram-ajax"]).toBe("1028000000");
 });

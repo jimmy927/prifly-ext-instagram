@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from "bun:test";
-import { loadPages } from "./fake-helper";
 import { ADA, CREW, type Harness, start } from "./harness";
 
 let h: Harness | undefined;
@@ -257,35 +256,25 @@ test("a tool says what is in the way instead of reading", async () => {
   await expect(h.api.callTool("instagram_thread", { id: ADA })).rejects.toThrow("Sign in");
   await expect(h.api.callTool("instagram_posts", {})).rejects.toThrow("Sign in");
   await expect(h.api.callTool("instagram_comments", { mediaId: "1" })).rejects.toThrow("Sign in");
-  expect(h.helper.fetches()).toEqual([]);
+  expect(h.helper.requests()).toEqual([]);
 });
 
-test("only one tab URL is ever asked for, always by origin, reused and in the background", async () => {
-  h = await start({ page: "signed-out" });
-  h.helper.answer("probe", {
-    version: "2026-10-c",
-    state: "signed-in",
-    username: "jimmy_dev",
-    userId: "1001",
-  });
-  h.helper.answer("tokens", loadPages("signed-in")["tokens"]);
+test("no tab is ever opened, found or scripted; only Instagram's own addresses are fetched", async () => {
+  h = await start();
   await h.clock.advance(15 * 60 * SECOND, h.settle);
   await h.api.callTool("instagram_thread", { id: ADA });
-  const tabs = h.helper.tabs();
-  expect(tabs.length).toBeGreaterThan(0);
-  expect(new Set(tabs.map((t) => t.url))).toEqual(new Set(["https://www.instagram.com/"]));
-  for (const tab of tabs) {
-    expect(tab.options).toMatchObject({
-      match: "origin",
-      reuse: true,
-      site: "instagram.com",
-      active: false,
-    });
-  }
-  // Page code runs in the tab it found; no run names a URL of its own after that.
-  for (const run of h.helper.runs()) expect(run.target).toBe(7);
-  // Every address fetched is Instagram's own or its picture CDN's.
+  expect(h.helper.tabUse()).toEqual([]);
+  expect(h.helper.calls.some((c) => c.method === "fetch")).toBe(true);
+  // Every address fetched is Instagram's own or its CDN's, and the home page is asked for with the cookies.
   for (const call of h.helper.fetches()) {
     expect(new URL(call.url).hostname).toMatch(/^(www\.instagram\.com|.*\.cdninstagram\.com)$/);
+    expect(call.options["site"]).toBe("instagram.com");
+  }
+  expect(h.helper.fetches("home")[0]?.url).toBe("https://www.instagram.com/");
+  expect(h.helper.fetches("home")[0]?.options["cookies"]).toEqual(["csrftoken", "ds_user_id"]);
+  // The CDN scripts are fetched without the reader's cookies.
+  for (const call of h.helper.fetches().filter((c) => c.key.startsWith("bundle:"))) {
+    expect(call.options["cookies"]).toBeUndefined();
+    expect(call.request.credentials).toBe("omit");
   }
 });

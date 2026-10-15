@@ -20,8 +20,15 @@ function sent(harness: Harness): number {
 
 test("on start, while connected, it reads the first inbox page and the profile, and says the line", async () => {
   h = await start();
-  expect(h.helper.runs().map((r) => r.kind)).toEqual(["probe", "tokens"]);
-  expect(h.helper.fetches().map((f) => f.key)).toEqual(["PolarisDirectInboxQuery", "users.info"]);
+  // The tokens come from one fetch of the home page and the bundles it names: no tab is ever used.
+  expect(h.helper.tabUse()).toEqual([]);
+  expect(h.helper.fetches().map((f) => f.key)).toEqual([
+    "home",
+    "bundle:aaaa1111.js",
+    "bundle:bbbb2222.js",
+    "PolarisDirectInboxQuery",
+    "users.info",
+  ]);
   expect(h.api.statuses).toEqual([CONNECTED]);
   expect(h.clock.waiting()).toEqual([STATUS_EVERY_MS]);
 });
@@ -31,16 +38,17 @@ test("the counts are read at most every 15 minutes, however often the line is as
   await h.clock.advance(14 * MIN, h.settle);
   await h.instagram.refreshStatus();
   await h.instagram.refreshStatus();
-  expect(h.helper.fetches()).toHaveLength(2);
+  expect(h.helper.requests()).toHaveLength(2);
   await h.clock.advance(1 * MIN, h.settle);
-  expect(h.helper.fetches().map((f) => f.key)).toEqual([
+  expect(h.helper.requests().map((f) => f.key)).toEqual([
     "PolarisDirectInboxQuery",
     "users.info",
     "PolarisDirectInboxQuery",
     "users.info",
   ]);
-  // The tab is not asked again: the tokens are kept.
-  expect(h.helper.runs().map((r) => r.kind)).toEqual(["probe", "tokens"]);
+  // The home page is not asked again: the tokens are kept.
+  expect(h.helper.fetches("home")).toHaveLength(1);
+  expect(h.helper.tabUse()).toEqual([]);
   expect(h.api.statuses.at(-1)).toBe(CONNECTED);
 });
 
@@ -52,10 +60,8 @@ test("the Helper going away is said at once, with no request; back within 15 min
   expect(h.api.statuses.at(-1)).toBe(
     "Not connected: the prifly Helper is not paired or not running",
   );
-  h.helper.setStatus({ state: "connected", userScripts: false });
-  await h.settle();
-  expect(h.api.statuses.at(-1)).toBe("Not connected: user scripts are off in the prifly Helper");
-  h.helper.setStatus({ state: "connected", userScripts: true, browser: "Edge 150" });
+  // User scripts are not needed: a Helper without them is connected all the same.
+  h.helper.setStatus({ state: "connected", userScripts: false, browser: "Edge 150" });
   await h.settle();
   expect(h.api.statuses.at(-1)).toBe("Connected through Edge 150 · 1234 followers · 1 unread DM");
   expect(sent(h)).toBe(before);
@@ -68,7 +74,7 @@ test("started without the Helper it reads nothing, and reads as soon as it conne
   expect(h.api.statuses.at(-1)).toContain("Not connected: the prifly Helper");
   h.helper.setStatus({ state: "connected" });
   await h.settle();
-  expect(h.helper.fetches()).toHaveLength(2);
+  expect(h.helper.requests()).toHaveLength(2);
   expect(h.api.statuses.at(-1)).toBe(CONNECTED);
 });
 
@@ -90,19 +96,21 @@ test("a read that fails says so, shortly, on the line", async () => {
   expect(h.api.statuses.at(-1)).toBe(CONNECTED);
 });
 
-test("signed out: the line says so, and the next read only looks in the tab until the reader is back", async () => {
+test("signed out: the line says so, and the next read only fetches the home page until the reader is back", async () => {
   h = await start({ page: "signed-out" });
   expect(h.api.statuses).toEqual(["Not connected: signed out of Instagram"]);
-  expect(h.helper.fetches()).toEqual([]);
+  expect(h.helper.requests()).toEqual([]);
+  expect(h.helper.fetches().map((f) => f.key)).toEqual(["home"]);
   await h.clock.advance(15 * MIN, h.settle);
-  expect(h.helper.runs("probe")).toHaveLength(2);
-  expect(h.helper.fetches()).toEqual([]);
+  expect(h.helper.fetches().map((f) => f.key)).toEqual(["home", "home"]);
+  expect(h.helper.requests()).toEqual([]);
+  expect(h.helper.tabUse()).toEqual([]);
 });
 
 test("an old prifly without a status line runs all the same", async () => {
   h = await start({ old: true });
   expect(h.api.statuses).toEqual([]);
-  expect(h.helper.fetches()).toHaveLength(2);
+  expect(h.helper.requests()).toHaveLength(2);
 });
 
 test("the Helper is paced once, and every call goes in the one instagram.com lane", async () => {
@@ -116,7 +124,7 @@ test("the Helper is paced once, and every call goes in the one instagram.com lan
       pace: { gapMs: 5000, jitter: 0.5, maxPerHour: 90 },
     },
   ]);
-  const others = h.helper.calls.filter((c) => c.method !== "pace");
+  const others = h.helper.fetches();
   expect(others.length).toBeGreaterThan(3);
   for (const call of others) expect(call.options["site"]).toBe("instagram.com");
 });
@@ -179,8 +187,8 @@ test("a checkpoint stops everything until the reader confirms they answered it",
   expect(await h.api.callTool("instagram_resume", {})).toBe("Instagram can be used again.");
   expect(h.api.confirms).toHaveLength(2);
   expect(h.instagram.state.checkpoint).toBe(false);
-  // After a checkpoint the tab is asked again for the tokens: the old ones are not trusted.
-  expect(h.helper.runs("tokens")).toHaveLength(2);
+  // After a checkpoint the home page is fetched again for the tokens: the old ones are not trusted.
+  expect(h.helper.fetches("home")).toHaveLength(2);
   expect(h.api.statuses.at(-1)).toBe(CONNECTED);
 });
 
@@ -204,5 +212,5 @@ test("a checkpoint that is still there after resume stops again", async () => {
   expect(h.instagram.state.checkpoint).toBe(true);
   expect(await h.api.callTool("instagram_resume", {})).toContain("Still in the way");
   expect(h.instagram.state.checkpoint).toBe(true);
-  expect(h.helper.fetches()).toEqual([]);
+  expect(h.helper.requests()).toEqual([]);
 });

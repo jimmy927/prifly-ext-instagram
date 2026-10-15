@@ -32,15 +32,16 @@ Chrome 154 · 1234 followers · 2 unread DMs", or "Not connected: …" with the 
 
 - prifly with extension-api 0.7 (`api.confirm` with `content`, `api.status`). An older prifly runs the reading tools;
   the writing tools refuse, since they cannot ask you.
-- A paired **prifly Helper** with **user scripts switched on** (Settings → Browser Helper).
+- A paired **prifly Helper** (Settings → Browser Helper). User scripts are not needed.
 - You signed in to Instagram in that browser.
 
 ## Footprint
 
-Reads are person-sized. All calls (fetches, page code, the tab) share one lane, `instagram.com`, paced at
-5 s apart (50 % jitter), 90 an hour at most. Writes go out at most one a minute. One reused background
-tab of `https://www.instagram.com/` (matched by origin, never navigated, never brought forward) runs two
-small code strings (`tokensCode`, `probeCode`).
+Reads are person-sized. All calls (fetches only) share one lane, `instagram.com`, paced at
+5 s apart (50 % jitter), 90 an hour at most. Writes go out at most one a minute. The plugin never opens,
+finds or scripts a browser tab: the page's tokens and your sign-in state come from one fetch of
+`https://www.instagram.com/` (with your browser's cookies), read as HTML, plus, while a doc id is still
+unknown, up to eight of the script files that page names on Instagram's CDN (fetched without cookies).
 
 In the background it reads only for the status line: the first inbox page and your profile, at most every
 15 minutes, and only while the Helper is connected. Threads, posts, comments and pictures are read when a
@@ -68,9 +69,9 @@ tests pass whether or not these guesses are right. The full list, with how to ch
 
 | Guess | Where it lives |
 |---|---|
-| The five **doc ids** (they rotate), and that `window.require("<Name>$Parameters").params.id` gives the current one | `FALLBACK_DOC_IDS` in `web.ts`, `pageTokens` in `page-fns.ts` |
-| The **token reads**: `DTSGInitialData`, `LSD`, the rollout hash, the inline-JSON regexes, `jazoest`, the readable `csrftoken` / `ds_user_id` cookies | `pageTokens` in `page-fns.ts` |
-| The **probe**: signed in = a `ds_user_id` cookie off the login and challenge paths | `pageProbe` in `page-fns.ts` |
+| The five **doc ids** (they rotate), and that the page's script bundles hold the current ones (`<Name>_instagramRelayOperation` modules, or `{id,metadata,name}` params) | `FALLBACK_DOC_IDS` in `web.ts`, `findDocIds` in `parse-html.ts` |
+| The **token reads**: `DTSGInitialData`, `LSD`, the rollout hash, the inline-JSON regexes, `jazoest`, the `csrftoken` / `ds_user_id` cookies a fetch returns | `readHome` in `parse-html.ts` |
+| The **sign-in state**: signed in = a user id and a final URL off the login and challenge paths | `readHome` in `parse-html.ts` |
 | The **form and variables** each query sends, and the DM send | `web.ts` |
 | The **comment reply**, the **photo upload** (`rupload_igphoto`) and **configure** | `web-write.ts` |
 | The **response field paths** of the inbox, a thread, a send, the REST replies, the upload and the post | `parse-dm.ts`, `parse-rest.ts`, `web-write.ts` |
@@ -89,8 +90,8 @@ tests pass whether or not these guesses are right. The full list, with how to ch
 | `web-write.ts` | The comment reply, the photo upload and configure, and any API call |
 | `image.ts` | Checks a local photo and reads its size |
 | `tools.ts`, `write-tools.ts` | The reading tools, and the writing tools with their confirm cards |
-| `parse.ts`, `parse-dm.ts`, `parse-rest.ts`, `parse-page.ts` | Tolerant zod parsers into small types |
-| `page-fns.ts`, `page.ts` | The code that runs in the tab, as typed functions, and `PAGE_VERSION` with the two code strings built from them |
+| `parse.ts`, `parse-dm.ts`, `parse-rest.ts` | Tolerant zod parsers into small types |
+| `parse-html.ts` | Reads the fetched home page and the script bundles as text (tokens, user id, sign-in / checkpoint state, doc ids), and `PAGE_VERSION` |
 | `helper.ts` | The only module touching `api.helper` |
 | `debug.ts` | The raw answer kept in `<folder>/debug/` when a reply cannot be read |
 | `state.ts` | `state.json`: cached conversations, pause, checkpoint, last write. The page's tokens are never written to disk |
@@ -98,10 +99,10 @@ tests pass whether or not these guesses are right. The full list, with how to ch
 | `pictures.ts`, `format.ts` | Pictures from the CDN on disk; transcripts |
 | `prompt.md` | A paragraph added to every session's system prompt |
 | `docs/page-notes.md` | Every unverified piece, and how to check it |
-| `test/` | `fake-api.ts` (records confirm cards and status lines), `fake-helper.ts` (answers `fetch` by URL and friendly name from `fixtures/replies/*.json`, `run` by code kind from `fixtures/pages/*.json`), `fake-clock.ts`, `harness.ts` and the tests |
+| `test/` | `fake-api.ts` (records confirm cards and status lines), `fake-helper.ts` (answers `fetch` by URL and friendly name from `fixtures/replies/*.json`, the home page from the saved HTML in `fixtures/pages/*.html` and the CDN scripts from `fixtures/bundles/`; it rejects any `tab`, `run` or `screenshot`), `fake-clock.ts`, `harness.ts` and the tests |
 
-An Instagram change is a change to `web.ts`, `web-write.ts`, `parse-*.ts` or `page-fns.ts` and a new
-`PAGE_VERSION`: the code is sent into the tab as data, so the Helper never changes for it.
+An Instagram change is a change to `web.ts`, `web-write.ts` or `parse-*.ts` and, for the page reads, a new
+`PAGE_VERSION`: the Helper never changes for it.
 
 ## Checks
 

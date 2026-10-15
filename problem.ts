@@ -6,7 +6,7 @@
 import { stamp } from "./format";
 import type { Readiness } from "./helper";
 
-export type ProblemKind = "helper" | "user-scripts" | "sign-in" | "checkpoint" | "paused";
+export type ProblemKind = "helper" | "sign-in" | "checkpoint" | "paused";
 
 export type Problem = {
   kind: ProblemKind;
@@ -28,14 +28,6 @@ const HELPER: Problem = {
   detail:
     "Instagram is read in the reader's own browser through the prifly Helper: they install it in Chrome or Edge and pair it in Settings → Browser Helper.",
   status: "Not connected: the prifly Helper is not paired or not running",
-};
-
-const SCRIPTS: Problem = {
-  kind: "user-scripts",
-  title: "Switch on user scripts for the prifly Helper",
-  detail:
-    "In the browser, the reader opens the Helper on the extensions page and switches on Allow user scripts.",
-  status: "Not connected: user scripts are off in the prifly Helper",
 };
 
 const SIGN_IN: Problem = {
@@ -69,7 +61,6 @@ export function problemOf(
   pausedUntil: number,
   now: number,
 ): Problem | null {
-  if (readiness === "no-user-scripts") return SCRIPTS;
   if (readiness !== "ready") return HELPER;
   if (checkpoint || access === "checkpoint") return CHECKPOINT;
   if (pausedUntil > now) return pausedProblem(pausedUntil);

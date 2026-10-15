@@ -1,16 +1,25 @@
 # What the plugin assumes about Instagram
 
-Page version `2026-10-c` (`PAGE_VERSION` in `page.ts`; `-c` added the rollout hash, section 9).
+Page version `2026-10-d` (`PAGE_VERSION` in `parse-html.ts`). **From `-d` the plugin never opens, finds or
+scripts a browser tab** (no `helper.tab`, `helper.run` or `helper.screenshot`, and so no user-scripts
+requirement): the page's tokens, the signed-in user and the sign-in / checkpoint state are read from one
+`helper.fetch` of `https://www.instagram.com/` and parsed as HTML. **That route is UNVERIFIED against live
+Instagram**: it replaces `-a` to `-c`, which ran code in a tab, and the sections below that describe a
+live capture (next) were made with the tab route. Every pattern of the HTML route is a guess from the page
+shapes that route read (`DTSGInitialData`, `LSD`, ...) and from the bundles read for section 9.
+
 Everything below is **UNVERIFIED** except what the live-capture section next says: it was
 written from research (mautrix-meta `pkg/instameow` and `pkg/messagix`, instaloader, yt-dlp, read at their
-2026-10 heads), not from a live page. The replies in `test/fixtures/replies/` and the page results in
-`test/fixtures/pages/` are invented to match these guesses, so the unit tests pass whether or not the
-guesses are right. A live check on the reader's own signed-in tab, with the Helper paired, is the first
-thing to do; it should change `web.ts`, the `parse-*.ts` files and `page-fns.ts` and nothing else.
+2026-10 heads), not from a live page. The replies in `test/fixtures/replies/` and the HTML in
+`test/fixtures/pages/` and `test/fixtures/bundles/` are invented to match these guesses, so the unit tests
+pass whether or not the guesses are right. A live check with the Helper paired and the reader signed in is
+the first thing to do; it should change `web.ts`, the `parse-*.ts` files and nothing else.
 
 Suggested live check, in this order, each recorded as a scrubbed fixture:
 
-1. `probeCode()` and `tokensCode()` in the tab: do they return what section 1 and 2 assume?
+1. One `helper.fetch` of `https://www.instagram.com/` (`readHome` in `parse-html.ts`) on a signed-in
+   browser, then signed out, then (if it can be seen) in a checkpoint: does it return what sections 1 and 2
+   assume? Keep the HTML scrubbed as a fixture. Check that no tab opens.
 2. One `inbox()` (`PolarisDirectInboxQuery`) page: does `instagram_inbox` fill? Do unread, names and the last line
    look right?
 3. One `thread(id)` the reader names, with a picture and a shared post, and its older page.
@@ -18,14 +27,15 @@ Suggested live check, in this order, each recorded as a scrubbed fixture:
 5. No live write unless the reader names the target and the text and confirms it on the card; the
    writes are section 9.
 
-## Live capture of 2026-10-13 (page code `2026-10-a`)
+## Live capture of 2026-10-13 (page code `2026-10-a`, read in a tab; the tab route is gone)
 
 The first live read on a signed-in tab kept Instagram's raw answer to `PolarisDirectInboxQuery`
 (`debug.ts`). What it showed:
 
-- **Verified: the doc id read from the page works.** The request used `27909866362025854`, not the
-  fallback above, so `require("<Name>$Parameters").params.id` (`tokensCode`) gave a current id and
-  Instagram accepted it as a query (it was not `doc-stale`).
+- **Verified (with the old tab route): a doc id read from the page works.** The request used
+  `27909866362025854`, not the fallback above, so `require("<Name>$Parameters").params.id` gave a current
+  id and Instagram accepted it as a query (it was not `doc-stale`). The HTML route (section 2) must find the
+  same id in the page's bundles; that is **not yet verified**.
 - **Verified: the answer was HTTP 200, `content-type: text/javascript`, a GraphQL error, not a new
   success shape.** `data.get_slide_mailbox_for_iris_subscription` was `null` and `errors[0]` was a
   `CRITICAL` "A server error field_exception occured", `summary: "Query Error"`, `code: 1675030`,
@@ -38,10 +48,9 @@ The first live read on a signed-in tab kept Instagram's raw answer to `PolarisDi
 
 What changed in page code `2026-10-b`:
 
-- `tokensCode` also returns `deviceId`: `require("IGDMqttWebDeviceID").clientId`, then
-  `require("MqttWebDeviceID").clientId`, then the inline JSON `"IGDMqttWebDeviceID",[],{"clientId":"…"`,
-  then the same for `MqttWebDeviceID`; `""` when none is found. It is kept with the tokens and sent as
-  `device_id_for_iris_subscription`.
+- The tokens also include `deviceId`: the inline JSON `"IGDMqttWebDeviceID",[],{"clientId":"…"`, then the
+  same for `MqttWebDeviceID` (the `require(...)` reads of the tab route are gone); `""` when none is found.
+  It is kept with the tokens and sent as `device_id_for_iris_subscription`.
 - A GraphQL answer with an `errors` array and no usable `data` is `server-error` in `classify`, said as
   "Instagram refused <Name>: <summary> (<code> at <path>)" with the raw answer kept like an unreadable
   one. `requires_reauth: true` is `signed-out`; a persisted-query / doc-not-found message is still
@@ -59,25 +68,43 @@ Still **unverified**:
 - Everything in sections 1, 2 (other than the doc id), 4 to 8 that is not listed above, including every
   parser of a success reply, which has never met a real one.
 
-## 1. The probe (`pageProbe`)
+## 1. The sign-in state (`readHome` in `parse-html.ts`) - UNVERIFIED against live Instagram
+
+One `helper.fetch` of `GET https://www.instagram.com/` (the browser's cookies, `cookies: ["csrftoken",
+"ds_user_id"]` back by name, redirects followed, `url` of the answer = the final URL). Nothing is run in a
+tab.
 
 | Assumption | How to check |
 |---|---|
-| `ds_user_id` is a readable (not HttpOnly) cookie that exists exactly when signed in | Read `document.cookie` signed in and signed out |
-| A doubted session is on a path starting `/challenge/`, `/checkpoint/` or `/auth_platform/`; the login page starts `/accounts/login` | Read the path when it happens; a checkpoint is not something to trigger on purpose |
-| `require("PolarisViewer").getViewer().username` is the user's name, else the inline JSON has `"viewer":{...,"username":"…"}` | Print both; the name is only shown for information, `""` is fine |
-| The page has `window.require` (Facebook's module system) | `typeof window.require` |
+| `ds_user_id` is a cookie the Helper can return by name, and exists exactly when signed in | Fetch signed in and signed out; read `cookies` |
+| A signed-out browser is redirected to `/accounts/login/` (final URL), or the page shows no viewer id | Fetch while signed out; read `url` and the body |
+| A doubted session is on a path starting `/challenge/`, `/checkpoint/` or `/auth_platform/` (final URL), or the page is the interstitial rendered in place: the words `checkpoint_required` / `challenge_required` and **no** `fb_dtsg` | Read the answer when it happens; a checkpoint is not something to trigger on purpose |
+| The same words on a page that has `fb_dtsg` are only config strings, not a checkpoint | Look for them on a signed-in page |
+| Without the cookie the page's own JSON gives the user id: `"viewer":{…"id":"…"`, `"viewerId":"…"` or `"USER_ID":"…"` | Print them signed in |
+| The user's name is only shown for information: `"viewer":{…"username":"…"` in the inline JSON (`""` is fine) | Print it |
+| HTTP 429 on the home page is a rate limit (one hour's pause); any other status of 400 or more is "answered N" | Not something to trigger |
 
-## 2. The tokens (`pageTokens`)
+Order of the rules: checkpoint (path, or words without `fb_dtsg`), then signed out (login path or no user
+id), else signed in. A signed-in page missing `fb_dtsg` or `lsd` is an unreadable answer ("cannot read"),
+not signed out.
+
+## 2. The tokens and doc ids (`readHome`, `findDocIds`, `bundleUrls`) - UNVERIFIED against live Instagram
 
 | Assumption | How to check |
 |---|---|
-| `require("DTSGInitialData").token` is `fb_dtsg`; else `"DTSGInitialData",[],{"token":"…"}` or `"dtsg":{"token":"…"}` is in a `script[type="application/json"]` | Compare with the `fb_dtsg` field of a request the page itself sends (Network tab) |
-| `require("LSD").token` is `lsd`; else `"LSD",[],{"token":"…"}` is inline | Same, `lsd` field and `x-fb-lsd` header |
+| `"DTSGInitialData",[],{"token":"…"}` or `"dtsg":{"token":"…"}` (or `"DTSGInitData"`) is in the page's inline `script[type="application/json"]` and is `fb_dtsg` | Compare with the `fb_dtsg` field of a request the page itself sends (Network tab) |
+| `"LSD",[],{"token":"…"}` (else `"lsd":"…"`) is `lsd` | Same, `lsd` field and `x-fb-lsd` header |
 | `jazoest` is `"2"` followed by the sum of the char codes of `fb_dtsg` | Same, `jazoest` field |
-| `require("IGDMqttWebDeviceID").clientId`, else `require("MqttWebDeviceID").clientId`, else the inline `"IGDMqttWebDeviceID",[],{"clientId":"…"` / `"MqttWebDeviceID",…` is `deviceId`, sent as `device_id_for_iris_subscription` | Compare with the same field of the page's own `PolarisDirectInboxQuery` request |
-| `csrftoken` and `ds_user_id` are readable cookies | `document.cookie`; the fetch also returns both with `cookies: ["csrftoken", "ds_user_id"]` and the plugin keeps the newest |
-| `require("<FriendlyName>$Parameters").params.id` is the current doc id for each query name we use (`DOC_NAMES` in `web.ts`) | Compare with the `doc_id` of the page's own request for that name; if the module name is different, `docIds` stays empty and `web.ts`'s constants are used |
+| `"IGDMqttWebDeviceID",[],{"clientId":"…"}` (else `"MqttWebDeviceID"`) is `deviceId`, sent as `device_id_for_iris_subscription` | Compare with the same field of the page's own `PolarisDirectInboxQuery` request |
+| `"rollout_hash":"…"` is the `x-instagram-ajax` value of a write | Same, the header of a page write |
+| `csrftoken` and `ds_user_id` come back as cookies; the plugin keeps the newest from every fetch; the page's `"csrf_token":"…"` is the fallback | The fetch's `cookies` |
+| The home page's HTML names doc ids itself, or the CDN scripts it references (`<script src>` / `<link href>` on `*.cdninstagram.com`, `.js`) hold them as `__d("<Name>_instagramRelayOperation",…exports="<id>")` or `{id:"<id>",metadata:{…},name:"<Name>"` | Fetch the page's bundles and search them for each name in `DOC_NAMES` (`web.ts`) |
+| Fetching those scripts without cookies (`credentials: "omit"`) is fine and stays inside `helper.sites` (`*.cdninstagram.com`) | Section 9 read such bundles, signed out, in the same way |
+
+Bundles are fetched only while a doc id is still missing, in page order, at most eight per read of the page
+(`MOST_BUNDLES`), each as one paced command; a bundle that fails is skipped. A name not found falls back to
+`FALLBACK_DOC_IDS` (section 3). The page may name its bundles in some other way (a manifest, a dynamic
+import), in which case the fallbacks are used until this is fixed.
 
 The tokens and doc ids are kept **in memory only** (never in `state.json`) until a `signed-out` or
 `doc-stale` answer; a restart reads them again.
@@ -102,7 +129,7 @@ the plugin reads the page again once and asks again.
 |---|---|
 | GraphQL is `POST https://www.instagram.com/api/graphql`, form-urlencoded, with `av`, `fb_api_caller_class=RelayModern`, `fb_api_req_friendly_name`, `server_timestamps=true`, `variables`, `doc_id`, `fb_dtsg`, `jazoest`, `lsd` | Compare with the page's own request. The web client also sends `__a`, `__d`, `__user`, `__comet_req`, `dpr`, `__rev`, `__s`, `__hsi`, `__spin_*`, `__crn`...: this plugin omits them; if Instagram wants any, add them in `graphql()` |
 | Headers `x-csrftoken`, `x-ig-app-id: 936619743392459`, `x-fb-lsd`, `x-fb-friendly-name`, `x-asbd-id: 359341`, `content-type`; Origin and Referer `https://www.instagram.com/` | Same |
-| Inbox variables: `device_id_for_iris_subscription: ""` and the four `__relay_internal__pv__…` providers (mautrix passes the MQTT web device id as the first; `""` may be refused) | If `""` is refused, the page code must read the device id (`IGDMqttWebDeviceID`) |
+| Inbox variables: `device_id_for_iris_subscription: ""` and the four `__relay_internal__pv__…` providers (mautrix passes the MQTT web device id as the first; `""` may be refused) | If `""` is refused, the page read must find the device id (`IGDMqttWebDeviceID`) |
 | Later inbox pages and the **requests folder**: `IGDThreadListOffMsysPaginationQuery` with `count`, `cursor`, `folder` (`""` for primary, `"pending"` for requests), `newer_than_timestamp_ms`, `id` = the viewer's messaging id (`interop_messaging_user_fbid`) | The `folder` words are a guess; mautrix has a separate `IGListMessageRequests…` payload with `enable_pending_threads_list` |
 | Thread variables: `thread_fbid` (first page); `before`, `last`, `id` (older pages) | Compare with the page opening a thread and scrolling up |
 | Send variables: `ig_thread_igid` (the thread's long id) when there is one, else `recipient_igids`; `offline_threading_id` (`now_ms << 22 \| random22`); `text.sensitive_string_value`; `send_attribution: "igd_web_chat_tab:in_thread"` | Compare with the page sending one message, **then** send one to a thread the reader names |
@@ -165,15 +192,18 @@ Every one of these tells the session to stop and tell the reader, never to retry
 
 ## 7. Plugin-level assumptions about the Helper
 
-- `tab` only FINDS an open tab matching the URL by `match`, else creates one; it never navigates. So the
-  plugin asks for `https://www.instagram.com/` with `match: "origin"` and nothing else (one tab). Page code
-  runs in it with `world: "MAIN"` and `retry: "safe"` (both strings only read).
+- The plugin calls **only** `helper.fetch` (and `helper.pace`, `status`, `onStatus`). It never calls `tab`,
+  `run` or `screenshot`, so it opens no tab, even in the background, and needs no user scripts
+  (`ExtensionHelperStatus.userScripts` is ignored). The tests fail if any of the three is called.
+- The home page is fetched with `retry: "safe"` and the same `cookies`; script bundles with
+  `credentials: "omit"` and no `cookies`.
 - `fetch` is called with `cookies: ["csrftoken", "ds_user_id"]` and returns them by name; the jar is
   never read in bulk. Pictures are fetched with `credentials: "omit"` and no `cookies`, and come back as
   `bodyBase64` with a `content-type` header.
 - Pace: 5 s between commands, 50 % jitter, 90 commands an hour, all in the `instagram.com` lane. A cold
-  start is four commands (probe, tokens, inbox, profile) for the status line, which is read again at most
-  every 15 minutes (two commands). A thread read is one or two (older page), and up to ten more for
+  start is the home page, up to eight script bundles while doc ids are missing (usually fewer), then the
+  inbox and the profile for the status line; the status line is read again at most every 15 minutes (two
+  commands, the home page only when the tokens were lost or the account is signed out). A thread read is one or two (older page), and up to ten more for
   pictures.
 - Every write is `retry: "never"` and goes out at most once a minute (`WRITE_GAP_MS`): when the answer is
   lost the plugin does not send it again, and refuses the same write (same target, same text) for the
@@ -213,9 +243,9 @@ bundles of 2026-10-14) and read:
   answer is read as `media` (`pk`, `code`) with `status: "ok"`.
 - `PolarisInstajax`: a non-GET to an Instagram API URL carries `X-CSRFToken`, `X-Instagram-AJAX`
   (`InstagramWebPushInfo.rollout_hash`), `X-IG-App-ID`, `X-ASBD-ID`, `X-IG-WWW-Claim`, and the form gets
-  `jazoest` (the sprinkle token) and `fb_dtsg` added; the body is form-urlencoded. The page code
-  (`2026-10-c`) now reads `rollout_hash` as `ajax` (module, else inline `"rollout_hash":"…"`); when it is
-  missing the plugin sends `x-instagram-ajax: 1`.
+  `jazoest` (the sprinkle token) and `fb_dtsg` added; the body is form-urlencoded. The page
+  read (`2026-10-c`, now `parse-html.ts`) reads `rollout_hash` as `ajax` (the inline `"rollout_hash":"…"`);
+  when it is missing the plugin sends `x-instagram-ajax: 1`.
 - The upload code (`rupload_igphoto`) is **not** in the bundles a signed-out page loads, so the upload
   request is the web client's long-known shape: `POST https://www.instagram.com/rupload_igphoto/fb_uploader_<upload_id>`
   with the raw bytes (`bodyBase64`), `content-type` and `x-entity-type` the image type, `x-entity-name:

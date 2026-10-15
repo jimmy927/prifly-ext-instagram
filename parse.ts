@@ -6,8 +6,8 @@
  * has not even the outer shape that was asked for reads as null, and the caller treats that as a
  * failed read.
  *
- * The parsers are `parse-dm.ts` (GraphQL), `parse-rest.ts` (posts, comments) and `parse-page.ts`
- * (what the page code returns). Their field paths come from mautrix-meta's `slidetypes` and from
+ * The parsers are `parse-dm.ts` (GraphQL), `parse-rest.ts` (posts, comments) and `parse-html.ts`
+ * (what the home page's HTML says). Their field paths come from mautrix-meta's `slidetypes` and from
  * instaloader / yt-dlp, and are UNVERIFIED against a live reply: docs/page-notes.md lists them.
  */
 

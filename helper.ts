@@ -1,12 +1,10 @@
 /**
  * The only module that touches `api.helper`. It turns the three ways a Helper call can end (a value,
  * `{state: "unknown"}`, a rejection with a `HelperError`) into one small result the rest of the
- * plugin switches on, keeps the one background tab, and sets the pace once.
+ * plugin switches on, and sets the pace once.
  *
- * The Helper's `tab` only FINDS an open tab matching the URL, else creates one; it never navigates.
- * So the tab is always asked for `https://www.instagram.com/` with `match: "origin"` and for nothing
- * else. Reading and writing are fetch-based, so the tab is only needed to run the page code
- * (`tokensCode`, `probeCode`), in the background.
+ * Only `helper.fetch` is ever used: the plugin never opens, finds or scripts a browser tab, so it
+ * needs no user scripts. Even the page's tokens are read from a fetched page (`parse-html.ts`).
  *
  * Every call carries `site: "instagram.com"`, so all of them share one lane and one pace.
  *
@@ -23,7 +21,6 @@ import type {
 
 /** All of this plugin's calls share one lane, so they are paced as one person would be. */
 export const SITE = "instagram.com";
-export const TAB_URL = "https://www.instagram.com/";
 /** The cookies asked for with every fetch: the CSRF token and the signed-in user's id. */
 export const COOKIES = ["csrftoken", "ds_user_id"];
 /** A person's pace: 5 s between calls, up to 50 % more, and 90 an hour at the most. */
@@ -32,7 +29,6 @@ export const PACE = { gapMs: 5000, jitter: 0.5, maxPerHour: 90 };
 export type FailKind =
   | "not-paired"
   | "offline"
-  | "no-user-scripts"
   | "timeout"
   | "unknown"
   | "network"
@@ -41,13 +37,7 @@ export type FailKind =
 export type Outcome<T> = { ok: true; value: T } | { ok: false; kind: FailKind; message: string };
 
 /** Why the Helper cannot be used now, or "ready". */
-export type Readiness =
-  | "ready"
-  | "no-helper"
-  | "not-installed"
-  | "needs-pairing"
-  | "offline"
-  | "no-user-scripts";
+export type Readiness = "ready" | "no-helper" | "not-installed" | "needs-pairing" | "offline";
 
 export type CallOptions = { retry: "safe" | "never"; timeoutMs?: number };
 
@@ -70,20 +60,11 @@ export type Helper = {
     request: HelperFetchRequest,
     options: CallOptions & { cookies?: boolean },
   ): Promise<Outcome<Fetched>>;
-  /** Runs page code in the one tab (finding or opening it first); the value must be JSON. */
-  run(code: string, options: CallOptions): Promise<Outcome<unknown>>;
   /** The connected browser, "Chrome 154"; "" when none is. */
   browser(): string;
 };
 
-const KINDS: readonly string[] = [
-  "not-paired",
-  "offline",
-  "no-user-scripts",
-  "timeout",
-  "network",
-  "refused",
-];
+const KINDS: readonly string[] = ["not-paired", "offline", "timeout", "network", "refused"];
 
 function failure(caught: unknown): { ok: false; kind: FailKind; message: string } {
   const found =
@@ -122,7 +103,6 @@ function fetched(answer: HelperFetchResponse): Fetched {
 
 class Link implements Helper {
   private readonly helper: ExtensionHelperApi | undefined;
-  private tabId: number | null = null;
 
   constructor(helper: ExtensionHelperApi | undefined) {
     this.helper = helper;
@@ -139,8 +119,7 @@ class Link implements Helper {
   readiness(): Readiness {
     const now = this.status();
     if (this.helper === undefined || now === null) return "no-helper";
-    if (now.state !== "connected") return now.state;
-    return now.userScripts ? "ready" : "no-user-scripts";
+    return now.state === "connected" ? "ready" : now.state;
   }
 
   onStatus(handler: () => void): void {
@@ -163,45 +142,6 @@ class Link implements Helper {
         ? LOST
         : { ok: true, value: fetched(answer) };
     } catch (caught) {
-      return failure(caught);
-    }
-  }
-
-  /** Finds or opens the one tab, in the background. */
-  private async tab(): Promise<Outcome<number>> {
-    if (this.helper === undefined) return NONE;
-    try {
-      const tab = await this.helper.tab(TAB_URL, {
-        site: SITE,
-        match: "origin",
-        reuse: true,
-        active: false,
-      });
-      if (isUnknown(tab) || !("tabId" in tab)) return LOST;
-      this.tabId = tab.tabId;
-      return { ok: true, value: tab.tabId };
-    } catch (caught) {
-      return failure(caught);
-    }
-  }
-
-  async run(code: string, options: CallOptions): Promise<Outcome<unknown>> {
-    if (this.helper === undefined) return NONE;
-    if (this.tabId === null) {
-      const tab = await this.tab();
-      if (!tab.ok) return tab;
-    }
-    try {
-      const answer = await this.helper.run(this.tabId ?? TAB_URL, code, {
-        site: SITE,
-        world: "MAIN",
-        retry: options.retry,
-        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-      });
-      return isUnknown(answer) || !("value" in answer) ? LOST : { ok: true, value: answer.value };
-    } catch (caught) {
-      // The tab may be the reader's closed one: find or open it again next time.
-      this.tabId = null;
       return failure(caught);
     }
   }

@@ -56,7 +56,6 @@ const NEVER_SENT: readonly string[] = [
   "failed",
   "not-paired",
   "offline",
-  "no-user-scripts",
   "refused",
 ];
 
@@ -126,7 +125,7 @@ export class Instagram {
     if (problem !== null) throw new Error(whyNot(problem));
   }
 
-  /** As `mustBeReady`, but a signed-out account is looked at again in the tab first (free). */
+  /** As `mustBeReady`, but a signed-out account has the home page fetched again first (one paced request). */
   async beReady(): Promise<void> {
     if (this.problem()?.kind === "sign-in") await this.web.probe();
     this.mustBeReady();
@@ -195,7 +194,7 @@ export class Instagram {
 
   private async updateStatus(): Promise<void> {
     const problem = this.problem();
-    // Signed out is looked at again in the tab on the next read; anything else waits for a change.
+    // Signed out has the home page fetched again on the next read; anything else waits for a change.
     if (problem !== null && problem.kind !== "sign-in") return this.setStatus(problem.status);
     const young = this.statusReadAt !== null && this.now() - this.statusReadAt < STATUS_EVERY_MS;
     if (young && problem !== null) return this.setStatus(problem.status);
@@ -247,7 +246,7 @@ export class Instagram {
 
   private async readInbox(withRequests: boolean): Promise<string | null> {
     if (this.web.access !== "signed-in" || !this.web.hasTokens()) {
-      // A signed-out or never-read account is only asked in the tab, which costs Instagram nothing.
+      // A signed-out or never-read account first has the home page fetched, which also reads the tokens.
       const probe = await this.web.probe();
       if (!probe.ok) return `${probe.kind}: ${probe.message}`;
       if (probe.value.state !== "signed-in") return `${probe.value.state}`;

@@ -6,8 +6,7 @@
  * GraphQL (the DMs) is `POST /api/graphql`, form-urlencoded, with the page's `fb_dtsg`, `lsd` and
  * `jazoest`; REST (posts, comments, profiles) is `GET /api/v1/...`. The writes other than the DM send
  * (comment reply, photo upload and configure, any API call) are in `web-write.ts`. The doc ids below
- * are only the fallback for when the page code could not read the current ones (`page.ts`
- * `tokensCode`). Most of it is UNVERIFIED against a live Instagram: see docs/page-notes.md.
+ * are only the fallback for when the page and its bundles gave no current ones (`parse-html.ts`). Most of it is UNVERIFIED against a live Instagram: see docs/page-notes.md.
  */
 
 import type { HelperFetchRequest } from "@prifly/extension-api";
@@ -28,7 +27,7 @@ export type DocName =
   | "IGDMessageListOffMsysQuery"
   | "IGDirectTextSendMutation";
 
-/** The doc ids of 2026-10, which rotate; the page code reads the current ones. */
+/** The doc ids of 2026-10, which rotate; the fetched page and its bundles give the current ones. */
 export const FALLBACK_DOC_IDS: Record<DocName, string> = {
   PolarisDirectInboxQuery: "27262915580045003",
   IGDThreadListOffMsysPaginationQuery: "27712934271665380",
@@ -45,7 +44,7 @@ export type Creds = {
   userId: string;
   fbDtsg: string;
   lsd: string;
-  /** The page's MQTT web device id; "" when the page code could not read one. */
+  /** The page's MQTT web device id; "" when the page did not show one. */
   deviceId: string;
   jazoest: string;
   /** The page's `InstagramWebPushInfo.rollout_hash`, sent as `x-instagram-ajax`; "" when unread. */
@@ -283,14 +282,14 @@ export type Classification =
 
 export type Reply = { status: number; url: string; body: string };
 
-const CHECKPOINT_PATH = /\/(challenge|checkpoint|auth_platform)(\/|$|\?)/;
-const LOGIN_PATH = /\/accounts\/login/;
+export const CHECKPOINT_PATH = /\/(challenge|checkpoint|auth_platform)(\/|$|\?)/;
+export const LOGIN_PATH = /\/accounts\/login/;
 /** "Please confirm it's you", said as the answer's own message (never matched in a DM's text). */
 const CONFIRM_YOU = /confirm (that )?it(['’]s| is) you/i;
 const STALE =
   /persisted[ _]?query|PersistedQueryNotFound|doc[ _]?id[^"]{0,60}(not found|invalid|unknown)|document[^"]{0,40}not found|1357004/i;
 
-function pathOf(url: string): string {
+export function pathOf(url: string): string {
   try {
     return new URL(url).pathname;
   } catch {
