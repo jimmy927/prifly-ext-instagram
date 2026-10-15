@@ -56,6 +56,13 @@ async function kitten(harness: Harness): Promise<string> {
   return await picture(harness, "kitten.jpg", jpeg(1080, 1350));
 }
 
+/** The summary is one plain sentence: no URL, no long numeric id, no JSON. */
+function expectPlain(card: ConfirmSpec | undefined): void {
+  expect(card?.summary).toBeDefined();
+  expect(card?.summary).not.toMatch(/https?:\/\/|\/api\/|\d{5,}|[{}[\]]/);
+  expect(card?.content).not.toMatch(/https?:\/\/|\d{8,}/);
+}
+
 test("instagram_send asks first, then sends the text once, directly, never retried", async () => {
   h = await start();
   const seen = watchCards(h, true);
@@ -65,8 +72,11 @@ test("instagram_send asks first, then sends the text once, directly, never retri
   expect(seen.fetchesThen).toEqual([before]);
   const card = seen.cards[0];
   expect(card?.title).toBe("Send an Instagram DM");
-  expect(card?.summary).toContain("@ada.codes");
-  expect(card?.details).toContain("On it.\nBack soon.");
+  expect(card?.summary).toBe("Send this message to @ada.codes on Instagram.");
+  expectPlain(card);
+  expect(card?.content).toContain("On it.\nBack soon.");
+  expect(card?.content).toContain("@ada.codes");
+  expect(card?.details).not.toContain("On it.");
   expect(card?.details).toContain(`https://www.instagram.com/direct/t/${ADA}/`);
   expect(card?.details).toContain("IGDirectTextSendMutation");
   const sends = h.helper.fetches(SENDS);
@@ -169,8 +179,11 @@ test("instagram_comment_reply asks, then posts the web client's comment form", a
   expect(out).toBe(
     "Replied to comment 17900000000000001 on post 3400000000000009999 (comment id 17900000000000099).",
   );
-  expect(seen.cards[0]?.details).toContain("@ada.codes yes, iPhone too.");
+  expectPlain(seen.cards[0]);
+  expect(seen.cards[0]?.content).toContain("@ada.codes yes, iPhone too.");
+  expect(seen.cards[0]?.content).toContain("a comment by @ada.codes");
   expect(seen.cards[0]?.details).toContain("comment 17900000000000001");
+  expect(seen.cards[0]?.details).toContain("media id 3400000000000009999");
   const [call] = h.helper.fetches("web.comments.add");
   expect(call?.url).toBe("https://www.instagram.com/api/v1/web/comments/3400000000000009999/add/");
   expect(call?.httpMethod).toBe("POST");
@@ -202,9 +215,12 @@ test("instagram_post uploads the bytes to rupload_igphoto, then configures that 
     "Posted: https://www.instagram.com/p/DNewPost123/ (media id 3500000000000001111). Do not post it again.",
   );
   const card = seen.cards[0];
+  expectPlain(card);
+  expect(card?.content).toContain("kitten.jpg");
+  expect(card?.content).toContain("A kitten.");
+  expect(card?.content).not.toContain(path);
   expect(card?.details).toContain(`Image: ${path}`);
   expect(card?.details).toContain("JPEG, 1080×1350");
-  expect(card?.details).toContain("A kitten.");
   expect(card?.details).toContain(
     `https://www.instagram.com/rupload_igphoto/fb_uploader_${uploadId}`,
   );
@@ -400,7 +416,10 @@ test("instagram_api asks before any other method, showing the request, then send
     form: { container_module: "feed_timeline" },
   });
   expect(out).toBe('HTTP 200 (application/json)\n{"status":"ok"}');
-  expect(seen.cards[0]?.summary).toContain("POST /api/v1/web/likes/34/like/");
+  expectPlain(seen.cards[0]);
+  expect(seen.cards[0]?.content).toContain("container_module");
+  expect(seen.cards[0]?.content).not.toContain("/api/");
+  expect(seen.cards[0]?.content).not.toContain("feed_timeline");
   expect(seen.cards[0]?.details).toContain(
     "POST https://www.instagram.com/api/v1/web/likes/34/like/",
   );
