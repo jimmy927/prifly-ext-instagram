@@ -30,7 +30,7 @@ Chrome 154 · 1234 followers · 2 unread DMs", or "Not connected: …" with the 
 
 ## Needs
 
-- prifly with extension-api 0.6 (`api.confirm`, `api.status`). An older prifly runs the reading tools;
+- prifly with extension-api 0.7 (`api.confirm` with `content`, `api.status`). An older prifly runs the reading tools;
   the writing tools refuse, since they cannot ask you.
 - A paired **prifly Helper** with **user scripts switched on** (Settings → Browser Helper).
 - You signed in to Instagram in that browser.
