@@ -41,12 +41,8 @@
     {
       "id": "494375078619435",
       "name": "Maryam Engelbrecht",
-      "userIds": [
-        "52855694"
-      ],
-      "usernames": [
-        "maryamengelbrecht"
-      ],
+      "userIds": ["52855694"],
+      "usernames": ["maryamengelbrecht"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -59,12 +55,8 @@
     {
       "id": "1124600712262274",
       "name": "Ava",
-      "userIds": [
-        "6214211786"
-      ],
-      "usernames": [
-        "equivala"
-      ],
+      "userIds": ["6214211786"],
+      "usernames": ["equivala"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -77,12 +69,8 @@
     {
       "id": "942187157170298",
       "name": "JE",
-      "userIds": [
-        "55839665578"
-      ],
-      "usernames": [
-        "je_1436_"
-      ],
+      "userIds": ["55839665578"],
+      "usernames": ["je_1436_"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -95,12 +83,8 @@
     {
       "id": "566756061384862",
       "name": "Alexander Aho",
-      "userIds": [
-        "9236320"
-      ],
-      "usernames": [
-        "alexanderaho"
-      ],
+      "userIds": ["9236320"],
+      "usernames": ["alexanderaho"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -113,14 +97,8 @@
     {
       "id": "839938998999962",
       "name": "Cayenne Engelbrecht and Maryam Engelbrecht",
-      "userIds": [
-        "52855694",
-        "52680278881"
-      ],
-      "usernames": [
-        "maryamengelbrecht",
-        "cayenneengelbrecht"
-      ],
+      "userIds": ["52855694", "52680278881"],
+      "usernames": ["maryamengelbrecht", "cayenneengelbrecht"],
       "isGroup": true,
       "unread": false,
       "folder": "primary",
@@ -133,12 +111,8 @@
     {
       "id": "951390419595004",
       "name": "Erik Åhlin",
-      "userIds": [
-        "15853406318"
-      ],
-      "usernames": [
-        "erik_ahlin37"
-      ],
+      "userIds": ["15853406318"],
+      "usernames": ["erik_ahlin37"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -151,14 +125,8 @@
     {
       "id": "5759625050755226",
       "name": "Babak Varfan and Markus Johansson",
-      "userIds": [
-        "194405368",
-        "7462981817"
-      ],
-      "usernames": [
-        "bava230",
-        "m_valentin_j"
-      ],
+      "userIds": ["194405368", "7462981817"],
+      "usernames": ["bava230", "m_valentin_j"],
       "isGroup": true,
       "unread": false,
       "folder": "primary",
@@ -171,12 +139,8 @@
     {
       "id": "852306326170790",
       "name": "Maria",
-      "userIds": [
-        "1121110127"
-      ],
-      "usernames": [
-        "purple_fairytale"
-      ],
+      "userIds": ["1121110127"],
+      "usernames": ["purple_fairytale"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -189,12 +153,8 @@
     {
       "id": "1065389884850024",
       "name": "Cayenne Engelbrecht",
-      "userIds": [
-        "52680278881"
-      ],
-      "usernames": [
-        "cayenneengelbrecht"
-      ],
+      "userIds": ["52680278881"],
+      "usernames": ["cayenneengelbrecht"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -207,12 +167,8 @@
     {
       "id": "904457077609973",
       "name": "Marcel Bryjak",
-      "userIds": [
-        "47927215804"
-      ],
-      "usernames": [
-        "marcel_bryjak"
-      ],
+      "userIds": ["47927215804"],
+      "usernames": ["marcel_bryjak"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -225,12 +181,8 @@
     {
       "id": "1256035071528973",
       "name": "Matt Isi Geller",
-      "userIds": [
-        "2080533156"
-      ],
-      "usernames": [
-        "matt.geller"
-      ],
+      "userIds": ["2080533156"],
+      "usernames": ["matt.geller"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -243,12 +195,8 @@
     {
       "id": "544656900271612",
       "name": "Jonathan Nisell",
-      "userIds": [
-        "1148022119"
-      ],
-      "usernames": [
-        "jnisell"
-      ],
+      "userIds": ["1148022119"],
+      "usernames": ["jnisell"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -261,12 +209,8 @@
     {
       "id": "602748431122311",
       "name": "Mona Varfan",
-      "userIds": [
-        "7594478209"
-      ],
-      "usernames": [
-        "monavarfan_fashionandstuff"
-      ],
+      "userIds": ["7594478209"],
+      "usernames": ["monavarfan_fashionandstuff"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
@@ -279,12 +223,8 @@
     {
       "id": "512425600150340",
       "name": "Ali Varfan",
-      "userIds": [
-        "2898477775"
-      ],
-      "usernames": [
-        "alivarfan"
-      ],
+      "userIds": ["2898477775"],
+      "usernames": ["alivarfan"],
       "isGroup": false,
       "unread": false,
       "folder": "primary",
