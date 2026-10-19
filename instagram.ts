@@ -2,11 +2,12 @@
  * The plugin's core: what it knows of the reader's Instagram, how it reads it through the Helper, the
  * status line, and the one gate every write goes through. The state is kept in `state.json`.
  *
- * Nothing is read in the background but the status line: the first inbox page and the reader's own
- * profile, at most every 15 minutes, only while the Helper is connected. Threads, posts, comments and
- * profiles are read when a tool asks, and a tool's read this young is answered from the cache. A
- * checkpoint stops everything until the reader says they answered it; a 429 or `feedback_required`
- * pauses everything for an hour.
+ * Nothing is read in the background but the status line: the first inbox page (for the unread count),
+ * at most every 15 minutes, only while the Helper is connected. Threads, posts, comments and profiles
+ * are read when a tool asks, and a tool's read this young is answered from the cache. A checkpoint
+ * stops everything until the reader says they answered it; a 429 or `feedback_required` on a tool's
+ * request pauses everything for an hour. On the status line's own read it pauses nothing: the line
+ * says it skipped and tries again (an hour after a 429, else at the next interval).
  */
 
 import type { ExtensionApi } from "@prifly/extension-api";
@@ -15,7 +16,7 @@ import type { Comment, Me, Message, Post, ThreadRow } from "./parse";
 import { type Problem, problemOf, whyNot } from "./problem";
 import { type Read, Web } from "./session";
 import { type State, saveState } from "./state";
-import { connectedLine, notConnectedLine } from "./status";
+import { connectedLine, notConnectedLine, skippedLine } from "./status";
 import type { Recipe } from "./web";
 import * as recipes from "./web";
 
@@ -33,6 +34,8 @@ export const realClock: Clock = {
 export const CACHE_MS = 120_000;
 /** The status line's counts are read at most this often. */
 export const STATUS_EVERY_MS = 15 * 60_000;
+/** After a 429 on the status line's read, the next one waits this long. */
+export const STATUS_BACKOFF_MS = 60 * 60_000;
 /** A write (a DM, a comment, a post, an API call that changes something) goes out at most this often. */
 export const WRITE_GAP_MS = 60_000;
 const MOST_PAGES = 3;
@@ -61,15 +64,17 @@ const NEVER_SENT: readonly string[] = [
 
 /** What the last status read found, so the line can be said again without reading. */
 type StatusRead =
-  | { ok: true; followers: number | null; unread: number }
-  | { ok: false; why: string };
+  | { ok: true; unread: number }
+  | { ok: false; why: string }
+  | { ok: false; skipped: true; why: string; retryAt: number };
 
 export class Instagram {
   lastError = "";
   private inboxRun: Promise<string | null> | null = null;
   private inboxRunHasRequests = false;
   private statusRun: Promise<void> | null = null;
-  private statusReadAt: number | null = null;
+  /** When the status line is read next (epoch ms); null when it is due now. */
+  private statusDueAt: number | null = null;
   private lastStatus: StatusRead | null = null;
   private cancel: (() => void) | null = null;
   private stopped = true;
@@ -179,42 +184,46 @@ export class Instagram {
     this.cancel = null;
     if (this.stopped) return;
     // A read that was due but skipped (something in the way) waits a whole interval, never 0.
-    const due = this.statusReadAt === null ? 0 : this.statusReadAt + STATUS_EVERY_MS;
+    const due = this.statusDueAt ?? 0;
     const delay = due > this.now() ? due - this.now() : STATUS_EVERY_MS;
     this.cancel = this.clock.timer(() => void this.refreshStatus(), delay);
   }
 
   private say(read: StatusRead): void {
-    this.setStatus(
-      read.ok
-        ? connectedLine(this.helper.browser(), read.followers, read.unread)
-        : notConnectedLine(read.why),
-    );
+    const browser = this.helper.browser();
+    if (read.ok) this.setStatus(connectedLine(browser, read.unread));
+    else if ("skipped" in read) this.setStatus(skippedLine(browser, read.why, read.retryAt));
+    else this.setStatus(notConnectedLine(read.why));
   }
 
   private async updateStatus(): Promise<void> {
     const problem = this.problem();
     // Signed out has the home page fetched again on the next read; anything else waits for a change.
     if (problem !== null && problem.kind !== "sign-in") return this.setStatus(problem.status);
-    const young = this.statusReadAt !== null && this.now() - this.statusReadAt < STATUS_EVERY_MS;
+    const young = this.statusDueAt !== null && this.now() < this.statusDueAt;
     if (young && problem !== null) return this.setStatus(problem.status);
     if (young && this.lastStatus !== null) return this.say(this.lastStatus);
     if (young) return;
-    this.statusReadAt = this.now();
+    this.statusDueAt = this.now() + STATUS_EVERY_MS;
     this.lastStatus = await this.readStatus();
+    if ("skipped" in this.lastStatus) this.statusDueAt = this.lastStatus.retryAt;
     const after = this.problem();
     if (after !== null) return this.setStatus(after.status);
     this.say(this.lastStatus);
   }
 
+  /** The unread count, from the inbox read: the only request the status line makes. */
   private async readStatus(): Promise<StatusRead> {
-    const failed = await this.inboxNow(false);
+    this.web.backedOff = null;
+    const failed = await this.inboxNow(false, true);
+    const backedOff = this.web.backedOff;
+    if (backedOff !== null) {
+      const wait = backedOff === "rate-limited" ? STATUS_BACKOFF_MS : STATUS_EVERY_MS;
+      return { ok: false, skipped: true, why: failed ?? "", retryAt: this.now() + wait };
+    }
     if (failed !== null) return { ok: false, why: failed };
-    const me = await this.web.call(recipes.me(this.web.userId()));
-    if (!me.ok) return { ok: false, why: me.message };
-    this.cache.set(`user:${me.value.id}`, { at: this.now(), value: me.value });
     const unread = this.state.threads.filter((r) => r.folder === "primary" && r.unread).length;
-    return { ok: true, followers: me.value.followers, unread };
+    return { ok: true, unread };
   }
 
   // -------------------------------------------------------------------------------------------
@@ -224,13 +233,13 @@ export class Instagram {
    * Reads the first page of the inbox; concurrent callers share one read. Null, or why it failed.
    * A caller that wants the Requests folder waits for a running read without it, then reads again.
    */
-  private async inboxNow(withRequests: boolean): Promise<string | null> {
+  private async inboxNow(withRequests: boolean, background = false): Promise<string | null> {
     while (this.inboxRun !== null && withRequests && !this.inboxRunHasRequests) {
       await this.inboxRun;
     }
     if (this.inboxRun === null) {
       this.inboxRunHasRequests = withRequests;
-      this.inboxRun = this.readInbox(withRequests)
+      this.inboxRun = this.readInbox(withRequests, background)
         .catch((caught: unknown) => (caught instanceof Error ? caught.message : String(caught)))
         .then((failed) => {
           this.lastError = failed ?? "";
@@ -244,18 +253,21 @@ export class Instagram {
     return await this.inboxRun;
   }
 
-  private async readInbox(withRequests: boolean): Promise<string | null> {
+  private async readInbox(withRequests: boolean, background: boolean): Promise<string | null> {
     if (this.web.access !== "signed-in" || !this.web.hasTokens()) {
       // A signed-out or never-read account first has the home page fetched, which also reads the tokens.
-      const probe = await this.web.probe();
+      const probe = await this.web.probe(background);
       if (!probe.ok) return `${probe.kind}: ${probe.message}`;
       if (probe.value.state !== "signed-in") return `${probe.value.state}`;
     }
-    let first = await this.web.call(recipes.inbox());
+    let first = await this.web.call(recipes.inbox(), background);
     if (!first.ok && first.kind === "server-error") {
       // Instagram refused the inbox query: the first page is read once the way the later pages are.
       this.api.log("inbox_fallback", { message: first.message.slice(0, 200) });
-      const fallback = await this.web.call(recipes.inbox("", { viewerFbid: this.viewerFbid() }));
+      const fallback = await this.web.call(
+        recipes.inbox("", { viewerFbid: this.viewerFbid() }),
+        background,
+      );
       if (fallback.ok) first = fallback;
     }
     if (!first.ok) return `${first.kind}: ${first.message}`;
@@ -370,13 +382,27 @@ export class Instagram {
     });
   }
 
-  /** A profile with its counts: the reader's own when `userId` is "". */
-  async readUser(userId: string): Promise<Me> {
+  /**
+   * A profile with its counts, by username: the reader's own when `username` is "", which is the name
+   * the home page showed (without it nothing is asked).
+   */
+  async readUser(username: string): Promise<Me> {
     await this.beReady();
-    const id = userId === "" ? await this.ownId() : userId;
-    return await this.cached(`user:${id}`, async () =>
-      this.unwrap(await this.web.call(recipes.me(id)), "The profile could not be read"),
+    const name = username === "" ? await this.ownName() : username;
+    return await this.cached(`user:${name.toLowerCase()}`, async () =>
+      this.unwrap(await this.web.call(recipes.profile(name)), "The profile could not be read"),
     );
+  }
+
+  /** The signed-in user's name from the home page; throws, with no request, when it showed none. */
+  private async ownName(): Promise<string> {
+    const creds = this.unwrap(await this.web.ensureCreds(), "Instagram could not be read");
+    if (creds.username === "") {
+      throw new Error(
+        "Instagram's page did not show the reader's username, so their own profile cannot be asked for. Ask for it by username instead.",
+      );
+    }
+    return creds.username;
   }
 
   /** A post's comments, newest page first, with the replies of the first few that have any. */
@@ -472,7 +498,7 @@ export class Instagram {
   async resume(): Promise<void> {
     this.web.clearCheckpoint();
     await this.save();
-    this.statusReadAt = null;
+    this.statusDueAt = null;
     await this.refreshStatus();
   }
 

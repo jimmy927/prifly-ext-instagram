@@ -20,6 +20,7 @@ function fromFixture(name: string): Classification {
 const CREDS: Creds = {
   csrf: "csrf-1",
   userId: "1001",
+  username: "jimmy_dev",
   fbDtsg: "dtsg-1",
   lsd: "lsd-1",
   deviceId: "device-1",
@@ -186,7 +187,9 @@ test("a send names the thread, carries the text in a sensitive string and is nev
 test("the REST recipes ask for the web client's routes with its headers", () => {
   const get = (recipe: { build(c: Creds): { url: string } }) => recipe.build(CREDS).url;
   const base = "https://www.instagram.com/api/v1";
-  expect(get(recipes.me("1001"))).toBe(`${base}/users/1001/info/`);
+  expect(get(recipes.profile("jimmy_dev"))).toBe(
+    `${base}/users/web_profile_info/?username=jimmy_dev`,
+  );
   expect(get(recipes.posts("1001"))).toBe(`${base}/feed/user/1001/?count=12&max_id=`);
   expect(get(recipes.posts("1001", "abc"))).toBe(`${base}/feed/user/1001/?count=12&max_id=abc`);
   expect(get(recipes.comments("55"))).toBe(`${base}/media/55/comments/?min_id=`);

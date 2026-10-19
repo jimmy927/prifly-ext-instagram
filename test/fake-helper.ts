@@ -84,7 +84,7 @@ const DEFAULT_ROUTES: Record<string, string> = {
   IGDThreadDetailQuery: "thread",
   IGDMessageListOffMsysQuery: "thread-older",
   IGDirectTextSendMutation: "send-ok",
-  "users.info": "user",
+  "/api/v1/users/web_profile_info/": "profile",
   "feed.user": "posts",
   "media.info": "media",
   "media.comments": "comments",
@@ -136,7 +136,6 @@ function routeKey(request: HelperFetchRequest): string {
   if (url.pathname.startsWith("/rupload_igphoto/")) return "rupload_igphoto";
   if (url.pathname === "/api/v1/media/configure/") return "media.configure";
   if (/\/feed\/user\/[^/]+\/$/.test(url.pathname)) return "feed.user";
-  if (/\/users\/[^/]+\/info\/$/.test(url.pathname)) return "users.info";
   return url.pathname;
 }
 

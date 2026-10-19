@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { loadHtml } from "./fake-helper";
 import { ADA, CREW, type Harness, start } from "./harness";
 
 let h: Harness | undefined;
@@ -43,28 +44,47 @@ test("activate registers the reading and the writing tools, with strict schemas"
   }
 });
 
-test("instagram_followers says the reader's own counts, or another account's by id", async () => {
+const PROFILE = "/api/v1/users/web_profile_info/";
+
+test("instagram_followers asks web_profile_info by the home page's username, or another account's by username", async () => {
   h = await start();
+  // The status line asks for no profile: the first one is the tool's.
+  expect(h.helper.fetches(PROFILE)).toEqual([]);
   const own = await h.api.callTool("instagram_followers", {});
   expect(own).toBe(
     "@jimmy_dev (Jimmy Dev), user id 1001: 1234 followers, 321 following, 56 posts.",
   );
-  // The status line read the same profile a moment ago: no second request.
-  expect(h.helper.fetches("users.info")).toHaveLength(1);
-  h.helper.reply("users.info", {
+  const first = h.helper.fetches(PROFILE);
+  expect(first).toHaveLength(1);
+  expect(first[0]?.url).toBe(
+    "https://www.instagram.com/api/v1/users/web_profile_info/?username=jimmy_dev",
+  );
+  expect(first[0]?.httpMethod).toBe("GET");
+  expect(first[0]?.headers["x-ig-app-id"]).toBe("936619743392459");
+  h.helper.reply(PROFILE, {
     status: 200,
-    url: "https://www.instagram.com/api/v1/users/2002/info/",
+    url: "https://www.instagram.com/api/v1/users/web_profile_info/?username=ada.codes",
     headers: { "content-type": "application/json" },
-    body: { user: { pk: "2002", username: "ada.codes", follower_count: 7 } },
+    body: { data: { user: { id: "2002", username: "ada.codes", edge_followed_by: { count: 7 } } } },
   });
-  const other = await h.api.callTool("instagram_followers", { userId: "2002" });
+  const other = await h.api.callTool("instagram_followers", { username: "@ada.codes" });
   expect(other).toBe("@ada.codes, user id 2002: 7 followers, unknown following, unknown posts.");
-  expect(h.helper.fetches("users.info").at(-1)?.url).toBe(
-    "https://www.instagram.com/api/v1/users/2002/info/",
+  expect(h.helper.fetches(PROFILE).at(-1)?.url).toBe(
+    "https://www.instagram.com/api/v1/users/web_profile_info/?username=ada.codes",
   );
-  await expect(h.api.callTool("instagram_followers", { userId: "ada" })).rejects.toThrow(
-    "userId must be a numeric Instagram id",
+  await expect(h.api.callTool("instagram_followers", { username: "ada codes" })).rejects.toThrow(
+    "username must be an Instagram username",
   );
+});
+
+test("instagram_followers without a username on the home page says so and sends nothing", async () => {
+  h = await start({
+    before: (helper) => helper.html(loadHtml("signed-in").replace('"username":"jimmy_dev",', "")),
+  });
+  await expect(h.api.callTool("instagram_followers", {})).rejects.toThrow(
+    "did not show the reader's username",
+  );
+  expect(h.helper.fetches(PROFILE)).toEqual([]);
 });
 
 test("instagram_inbox lists the DMs as readable lines, newest first", async () => {

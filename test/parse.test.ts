@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { dig, parseBody } from "../parse";
 import { mediaIdOfCode, parseInbox, parseSent, parseThread } from "../parse-dm";
-import { parseChildComments, parseComments, parseMe, parsePosts } from "../parse-rest";
+import { parseChildComments, parseComments, parsePosts, parseProfile } from "../parse-rest";
 import { emptyState, parseState } from "../state";
 import { loadReply } from "./fake-helper";
 import { ADA, CREW, GRACE } from "./harness";
@@ -183,7 +183,7 @@ test("posts: three kinds, junk dropped, and a cursor only while more is availabl
 });
 
 test("a profile with its counts, and comments", () => {
-  expect(parseMe(body("user"))).toEqual({
+  expect(parseProfile(body("profile"))).toEqual({
     id: "1001",
     username: "jimmy_dev",
     name: "Jimmy Dev",
@@ -192,7 +192,10 @@ test("a profile with its counts, and comments", () => {
     posts: 56,
   });
   // A count that is missing or odd is unknown, never 0.
-  expect(parseMe({ user: { pk: 5, follower_count: "12", following_count: "x" } })).toEqual({
+  const odd = {
+    data: { user: { id: 5, edge_followed_by: { count: "12" }, edge_follow: { count: "x" } } },
+  };
+  expect(parseProfile(odd)).toEqual({
     id: "5",
     username: "",
     name: "",
@@ -200,7 +203,8 @@ test("a profile with its counts, and comments", () => {
     following: null,
     posts: null,
   });
-  expect(parseMe({ user: {} })).toBeNull();
+  expect(parseProfile({ data: { user: {} } })).toBeNull();
+  expect(parseProfile({ user: { pk: "5", follower_count: 3 } })).toBeNull();
   const comments = parseComments(body("comments"));
   expect(comments?.comments.map((c) => [c.id, c.by, c.childCount, c.likes])).toEqual([
     ["17900000000000001", "ada.codes", 2, 3],

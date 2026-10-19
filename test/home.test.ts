@@ -192,16 +192,26 @@ test("end to end, checkpoint: it is remembered, stops everything and is said", a
   expect(h.helper.tabUse()).toEqual([]);
 });
 
-test("a 429 on the home page pauses for an hour like any other 429", async () => {
-  h = await start({
-    before: (helper) =>
-      helper.replyOnce("home", {
-        status: 429,
-        url: "https://www.instagram.com/",
-        headers: { "content-type": "text/html" },
-        body: "Too many requests",
-      }),
-  });
+const HOME_429 = {
+  status: 429,
+  url: "https://www.instagram.com/",
+  headers: { "content-type": "text/html" },
+  body: "Too many requests",
+};
+
+test("a 429 on the home page, fetched by a tool, pauses for an hour like any other 429", async () => {
+  h = await start({ page: "signed-out" });
+  h.helper.replyOnce("home", HOME_429);
+  await expect(h.api.callTool("instagram_inbox", {})).rejects.toThrow(STOP);
   expect(h.instagram.problem()?.kind).toBe("paused");
   expect(h.helper.requests()).toEqual([]);
+});
+
+test("a 429 on the home page, fetched by the status line, pauses nothing", async () => {
+  h = await start({ before: (helper) => helper.replyOnce("home", HOME_429) });
+  expect(h.instagram.state.pausedUntil).toBe(0);
+  expect(h.instagram.problem()).toBeNull();
+  expect(h.api.statuses.at(-1)).toContain("status read skipped (HTTP 429), retrying at");
+  expect(h.helper.requests()).toEqual([]);
+  expect(await h.api.callTool("instagram_inbox", {})).toContain("3 conversations");
 });

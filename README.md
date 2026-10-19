@@ -9,7 +9,7 @@ kitten picture with a caption", and it answers through these tools:
 | `instagram_thread` | One conversation as a transcript; pictures saved to disk | no |
 | `instagram_posts` | Your own newest posts | no |
 | `instagram_comments` | A post's comments, with replies | no |
-| `instagram_followers` | Follower, following and post counts, yours or another account's | no |
+| `instagram_followers` | Follower, following and post counts, yours or another account's by username | no |
 | `instagram_send` | Sends a DM in a thread | yes |
 | `instagram_comment_reply` | Replies to a comment on a post | yes |
 | `instagram_post` | Publishes a photo post from a local JPEG or PNG, with a caption | yes |
@@ -26,7 +26,8 @@ second login. DMs are not end-to-end encrypted on Instagram (Meta removed the op
 their text is fetched, not scraped out of the page.
 
 The plugin has no screens. Its one line in Settings → Extensions says how it stands: "Connected through
-Chrome 154 · 1234 followers · 2 unread DMs", or "Not connected: …" with the reason.
+Chrome 154 · 2 unread DMs", "Connected through Chrome 154 · status read skipped (HTTP 429), retrying at 14:05"
+when Instagram pushed back on that one background read, or "Not connected: …" with the reason.
 
 ## Needs
 
@@ -43,11 +44,13 @@ finds or scripts a browser tab: the page's tokens and your sign-in state come fr
 `https://www.instagram.com/` (with your browser's cookies), read as HTML, plus, while a doc id is still
 unknown, up to eight of the script files that page names on Instagram's CDN (fetched without cookies).
 
-In the background it reads only for the status line: the first inbox page and your profile, at most every
-15 minutes, and only while the Helper is connected. Threads, posts, comments and pictures are read when a
+In the background it reads only for the status line: the first inbox page (for the unread count),
+at most every 15 minutes, and only while the Helper is connected. Threads, posts, comments and pictures are read when a
 tool asks, and a read under two minutes old is answered from a cache.
 
-On HTTP 429 or `feedback_required` it stops for **one hour**; on a checkpoint ("confirm it's you") it
+On HTTP 429 or `feedback_required` on a request a tool made it stops for **one hour**; on the status
+line's own background read it pauses nothing: the line says it skipped and the read is tried again (after
+60 minutes following a 429, else at the next 15-minute turn), so the tools stay usable; on a checkpoint ("confirm it's you") it
 stops **completely** until you answer the check in your browser and confirm `instagram_resume`. Both
 survive a restart, and the tools tell the session to stop and tell you, never to retry. A write whose
 answer was lost may have gone out, so it is never sent again. It never marks a thread read. Instagram's

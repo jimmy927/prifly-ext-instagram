@@ -81,8 +81,8 @@ tab.
 | A doubted session is on a path starting `/challenge/`, `/checkpoint/` or `/auth_platform/` (final URL), or the page is the interstitial rendered in place: the words `checkpoint_required` / `challenge_required` and **no** `fb_dtsg` | Read the answer when it happens; a checkpoint is not something to trigger on purpose |
 | The same words on a page that has `fb_dtsg` are only config strings, not a checkpoint | Look for them on a signed-in page |
 | Without the cookie the page's own JSON gives the user id: `"viewer":{…"id":"…"`, `"viewerId":"…"` or `"USER_ID":"…"` | Print them signed in |
-| The user's name is only shown for information: `"viewer":{…"username":"…"` in the inline JSON (`""` is fine) | Print it |
-| HTTP 429 on the home page is a rate limit (one hour's pause); any other status of 400 or more is "answered N" | Not something to trigger |
+| The user's name is `"viewer":{…"username":"…"` in the inline JSON (`""` is fine, but then `instagram_followers` without a username says so and sends nothing; it is the `username` of `web_profile_info`) | Print it |
+| HTTP 429 on the home page is a rate limit (one hour's pause when a tool's request met it; the status line's own background read only skips and tries again); any other status of 400 or more is "answered N" | Not something to trigger |
 
 Order of the rules: checkpoint (path, or words without `fb_dtsg`), then signed out (login path or no user
 id), else signed in. A signed-in page missing `fb_dtsg` or `lsd` is an unreadable answer ("cannot read"),
@@ -133,7 +133,7 @@ the plugin reads the page again once and asks again.
 | Later inbox pages and the **requests folder**: `IGDThreadListOffMsysPaginationQuery` with `count`, `cursor`, `folder` (`""` for primary, `"pending"` for requests), `newer_than_timestamp_ms`, `id` = the viewer's messaging id (`interop_messaging_user_fbid`) | The `folder` words are a guess; mautrix has a separate `IGListMessageRequests…` payload with `enable_pending_threads_list` |
 | Thread variables: `thread_fbid` (first page); `before`, `last`, `id` (older pages) | Compare with the page opening a thread and scrolling up |
 | Send variables: `ig_thread_igid` (the thread's long id) when there is one, else `recipient_igids`; `offline_threading_id` (`now_ms << 22 \| random22`); `text.sensitive_string_value`; `send_attribution: "igd_web_chat_tab:in_thread"` | Compare with the page sending one message, **then** send one to a thread the reader names |
-| REST: `GET /api/v1/users/<id>/info/`, `/api/v1/feed/user/<id>/?count=12&max_id=`, `/api/v1/media/<id>/info/`, `/api/v1/media/<id>/comments/?min_id=`, `…/comments/<pk>/child_comments/`, with `x-ig-app-id`, `x-csrftoken`, `x-ig-www-claim: 0`, `x-asbd-id`, `x-requested-with: XMLHttpRequest` | Whether the web app id still works on `/api/v1`; instaloader uses GraphQL doc `7898261790222653` for posts instead |
+| REST: `GET /api/v1/users/web_profile_info/?username=<name>` (**UNVERIFIED**: the profile page's own call; the username is the home page's `viewer.username`, followers from `data.user.edge_followed_by.count`, following `edge_follow.count`, posts `edge_owner_to_timeline_media.count`; the old `users/<id>/info/` is no longer used because it answered 429 every time the status line asked), `/api/v1/feed/user/<id>/?count=12&max_id=`, `/api/v1/media/<id>/info/`, `/api/v1/media/<id>/comments/?min_id=`, `…/comments/<pk>/child_comments/`, with `x-ig-app-id`, `x-csrftoken`, `x-ig-www-claim: 0`, `x-asbd-id`, `x-requested-with: XMLHttpRequest` | Whether the web app id still works on `/api/v1`; instaloader uses GraphQL doc `7898261790222653` for posts instead |
 | The Helper's `fetch` sends the browser's cookies (`credentials: "include"` by default) with the right Origin / Referer, and follows a redirect to `/accounts/login/` inside `helper.sites` | `helper.sites` has only `www.instagram.com`, `*.cdninstagram.com` and `*.fbcdn.net`: a redirect to another host would be refused (`refused`) rather than classified |
 
 ## 5. The replies (`parse-dm.ts`, `parse-rest.ts`)
@@ -202,8 +202,8 @@ Every one of these tells the session to stop and tell the reader, never to retry
   `bodyBase64` with a `content-type` header.
 - Pace: 5 s between commands, 50 % jitter, 90 commands an hour, all in the `instagram.com` lane. A cold
   start is the home page, up to eight script bundles while doc ids are missing (usually fewer), then the
-  inbox and the profile for the status line; the status line is read again at most every 15 minutes (two
-  commands, the home page only when the tokens were lost or the account is signed out). A thread read is one or two (older page), and up to ten more for
+  inbox for the status line; the status line is read again at most every 15 minutes (one
+  command, the home page only when the tokens were lost or the account is signed out). A thread read is one or two (older page), and up to ten more for
   pictures.
 - Every write is `retry: "never"` and goes out at most once a minute (`WRITE_GAP_MS`): when the answer is
   lost the plugin does not send it again, and refuses the same write (same target, same text) for the

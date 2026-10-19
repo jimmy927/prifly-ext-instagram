@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "url": "https://www.instagram.com/api/v1/users/web_profile_info/?username=jimmy_dev",
+  "headers": { "content-type": "application/json" },
+  "body": {
+    "data": {
+      "user": {
+        "id": "1001",
+        "username": "jimmy_dev",
+        "full_name": "Jimmy Dev",
+        "edge_followed_by": { "count": 1234 },
+        "edge_follow": { "count": 321 },
+        "edge_owner_to_timeline_media": { "count": 56 }
+      }
+    },
+    "status": "ok"
+  }
+}

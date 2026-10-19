@@ -6,7 +6,8 @@
  *
  *  - signed-out: forget the tokens; tools and the status line say to sign in.
  *  - checkpoint: stop everything until the reader confirms they answered it (`instagram_resume`).
- *  - rate-limited / action-block: pause for one hour.
+ *  - rate-limited / action-block: pause for one hour; a request the status line made in the
+ *    background only says so (`backed-off`), pauses nothing and is tried again later.
  *  - server-error: a GraphQL error with no data; said as what Instagram said, the raw answer kept.
  *  - doc-stale: forget the tokens and doc ids, read them again from the page, and ask once more.
  *
@@ -35,6 +36,7 @@ export const HOUR_MS = 60 * 60_000;
 export type WhyNot =
   | FailKind
   | "paused"
+  | "backed-off"
   | "checkpoint"
   | "signed-out"
   | "doc-stale"
@@ -65,6 +67,8 @@ function kindOf(request: HelperFetchRequest, reply: Fetched): Classification {
 export class Web {
   access: Access = "unknown";
   lastError = "";
+  /** Set by a background request Instagram pushed back on, instead of a pause; the caller clears it. */
+  backedOff: "rate-limited" | "action-block" | null = null;
   private creds: Creds | null = null;
   private readonly deps: WebDeps;
 
@@ -141,12 +145,14 @@ export class Web {
    * out, and, when signed in, the tokens and doc ids (kept as the credentials). A checkpoint is
    * remembered and stops everything.
    */
-  private async loadHome(): Promise<Read<Home>> {
+  private async loadHome(background: boolean): Promise<Read<Home>> {
     const sent = await this.deps.helper.fetch({ url: HOME_URL }, { retry: "safe" });
     if (!sent.ok) return sent;
     const reply = sent.value;
-    if (reply.status === 429) return await this.refuse("rate-limited", "the home page", 429);
-    if (reply.status >= 400) return await this.refuse("failed", "the home page", reply.status);
+    if (reply.status === 429)
+      return await this.refuse("rate-limited", "the home page", 429, background);
+    if (reply.status >= 400)
+      return await this.refuse("failed", "the home page", reply.status, background);
     const home = readHome(reply, DOC_NAMES);
     this.access = home.state;
     if (home.state === "checkpoint") await this.setCheckpoint();
@@ -160,7 +166,7 @@ export class Web {
       };
     }
     const docIds = await this.docIdsOf(reply.body, home.tokens.docIds);
-    this.creds = { ...home.tokens, docIds };
+    this.creds = { ...home.tokens, username: home.username, docIds };
     return { ok: true, value: home };
   }
 
@@ -186,17 +192,20 @@ export class Web {
     return ids;
   }
 
-  /** Reads whether the reader is signed in (one fetch of the home page, which also reads the tokens). */
-  async probe(): Promise<Read<Home>> {
+  /**
+   * Reads whether the reader is signed in (one fetch of the home page, which also reads the tokens).
+   * A `background` request (the status line's) is never what pauses the tools: see `refuse`.
+   */
+  async probe(background = false): Promise<Read<Home>> {
     const stopped = this.guard();
     if (stopped !== null) return stopped;
-    return await this.loadHome();
+    return await this.loadHome(background);
   }
 
   /** The page's tokens and doc ids, read once and kept until they go stale. */
-  async ensureCreds(): Promise<Read<Creds>> {
+  async ensureCreds(background = false): Promise<Read<Creds>> {
     if (this.creds !== null) return { ok: true, value: this.creds };
-    const home = await this.loadHome();
+    const home = await this.loadHome(background);
     if (!home.ok) return home;
     if (home.value.state === "signed-out") {
       return { ok: false, kind: "signed-out", message: "Not signed in to Instagram." };
@@ -213,20 +222,20 @@ export class Web {
   }
 
   /** Sends a recipe's request and reads its answer; a stale doc id is healed once. */
-  async call<T>(recipe: Recipe<T>): Promise<Read<T>> {
-    const first = await this.once(recipe);
+  async call<T>(recipe: Recipe<T>, background = false): Promise<Read<T>> {
+    const first = await this.once(recipe, background);
     if (first.ok || first.kind !== "doc-stale") return first;
     this.creds = null;
     this.deps.api.log("doc_stale", { recipe: recipe.name });
-    const second = await this.once(recipe);
+    const second = await this.once(recipe, background);
     if (!second.ok && second.kind === "doc-stale") this.creds = null;
     return second;
   }
 
-  private async once<T>(recipe: Recipe<T>): Promise<Read<T>> {
+  private async once<T>(recipe: Recipe<T>, background: boolean): Promise<Read<T>> {
     const stopped = this.guard();
     if (stopped !== null) return stopped;
-    const creds = await this.ensureCreds();
+    const creds = await this.ensureCreds(background);
     if (!creds.ok) return creds;
     const request = recipe.build(creds.value);
     const sent = await this.deps.helper.fetch(request, { retry: recipe.retry });
@@ -240,7 +249,7 @@ export class Web {
     const handBack = recipe.anyStatus === true && (kind === "failed" || kind === "server-error");
     if (kind === "ok" || handBack) return await this.read(recipe, request, reply);
     if (kind === "server-error") return await this.refused(recipe, request, reply);
-    return await this.refuse(kind, recipe.name, reply.status);
+    return await this.refuse(kind, recipe.name, reply.status, background);
   }
 
   /** A GraphQL error with no data: said as what Instagram said, with the raw answer kept. */
@@ -313,7 +322,12 @@ export class Web {
     }
   }
 
-  private async refuse(kind: string, name: string, status: number): Promise<Read<never>> {
+  private async refuse(
+    kind: string,
+    name: string,
+    status: number,
+    background: boolean,
+  ): Promise<Read<never>> {
     if (kind === "signed-out") {
       this.access = "signed-out";
       this.creds = null;
@@ -329,8 +343,18 @@ export class Web {
       };
     }
     if (kind === "rate-limited" || kind === "action-block") {
-      await this.stopFor(kind);
       const said = kind === "action-block" ? "feedback_required" : "HTTP 429";
+      if (background) {
+        // The status line asked, not a tool: the tools stay usable, the line tries again later.
+        this.backedOff = kind;
+        this.deps.api.log("backed_off", { reason: kind, request: name });
+        return {
+          ok: false,
+          kind: "backed-off",
+          message: `Instagram answered ${said} to ${name} in the background; that read was skipped`,
+        };
+      }
+      await this.stopFor(kind);
       return {
         ok: false,
         kind: "paused",

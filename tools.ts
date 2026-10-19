@@ -125,8 +125,14 @@ function countOf(value: number | null): string {
 }
 
 async function followers(ig: Instagram, args: Record<string, unknown>): Promise<string> {
-  const userId = args["userId"] === undefined ? "" : digits(args, "userId");
-  const user: Me = await ig.readUser(userId);
+  const given = args["username"];
+  if (
+    given !== undefined &&
+    (typeof given !== "string" || !/^@?[A-Za-z0-9._]{1,30}$/.test(given))
+  ) {
+    throw new Error("username must be an Instagram username (letters, digits, . and _).");
+  }
+  const user: Me = await ig.readUser(typeof given === "string" ? given.replace(/^@/, "") : "");
   const who = `@${user.username || user.id}${user.name === "" ? "" : ` (${user.name})`}`;
   return `${who}, user id ${user.id}: ${countOf(user.followers)} followers, ${countOf(user.following)} following, ${countOf(user.posts)} posts.`;
 }
@@ -201,14 +207,14 @@ export function readTools(need: Need): ExtensionTool[] {
     {
       name: "instagram_followers",
       description:
-        "Follower, following and post counts of the reader's own Instagram account, or of another account by its numeric user id.",
+        "Follower, following and post counts of the reader's own Instagram account, or of another account by its username.",
       inputSchema: {
         type: "object",
         properties: {
-          userId: {
+          username: {
             type: "string",
-            pattern: "^[0-9]+$",
-            description: "Another account's numeric user id; left out, the reader's own.",
+            pattern: "^@?[A-Za-z0-9._]{1,30}$",
+            description: "Another account's username; left out, the reader's own.",
           },
         },
         additionalProperties: false,

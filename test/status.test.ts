@@ -11,14 +11,14 @@ afterEach(async () => {
   h = undefined;
 });
 
-const CONNECTED = "Connected through Chrome 154 · 1234 followers · 1 unread DM";
+const CONNECTED = "Connected through Chrome 154 · 1 unread DM";
 const STOP = "Stop here and tell the reader; do not retry.";
 
 function sent(harness: Harness): number {
   return harness.helper.calls.filter((c) => c.method !== "pace").length;
 }
 
-test("on start, while connected, it reads the first inbox page and the profile, and says the line", async () => {
+test("on start, while connected, it reads the first inbox page only (no users/<id>/info), and says the line", async () => {
   h = await start();
   // The tokens come from one fetch of the home page and the bundles it names: no tab is ever used.
   expect(h.helper.tabUse()).toEqual([]);
@@ -27,10 +27,18 @@ test("on start, while connected, it reads the first inbox page and the profile, 
     "bundle:aaaa1111.js",
     "bundle:bbbb2222.js",
     "PolarisDirectInboxQuery",
-    "users.info",
   ]);
   expect(h.api.statuses).toEqual([CONNECTED]);
   expect(h.clock.waiting()).toEqual([STATUS_EVERY_MS]);
+});
+
+test("a status refresh never asks for a profile, however many refreshes", async () => {
+  h = await start();
+  await h.clock.advance(15 * MIN, h.settle);
+  await h.clock.advance(15 * MIN, h.settle);
+  expect(h.helper.fetches("PolarisDirectInboxQuery")).toHaveLength(3);
+  expect(h.helper.fetches().filter((f) => /\/users\/[^/]+\/info\//.test(f.url))).toEqual([]);
+  expect(h.helper.fetches().filter((f) => f.url.includes("web_profile_info"))).toEqual([]);
 });
 
 test("the counts are read at most every 15 minutes, however often the line is asked for", async () => {
@@ -38,13 +46,11 @@ test("the counts are read at most every 15 minutes, however often the line is as
   await h.clock.advance(14 * MIN, h.settle);
   await h.instagram.refreshStatus();
   await h.instagram.refreshStatus();
-  expect(h.helper.requests()).toHaveLength(2);
+  expect(h.helper.requests()).toHaveLength(1);
   await h.clock.advance(1 * MIN, h.settle);
   expect(h.helper.requests().map((f) => f.key)).toEqual([
     "PolarisDirectInboxQuery",
-    "users.info",
     "PolarisDirectInboxQuery",
-    "users.info",
   ]);
   // The home page is not asked again: the tokens are kept.
   expect(h.helper.fetches("home")).toHaveLength(1);
@@ -63,7 +69,7 @@ test("the Helper going away is said at once, with no request; back within 15 min
   // User scripts are not needed: a Helper without them is connected all the same.
   h.helper.setStatus({ state: "connected", userScripts: false, browser: "Edge 150" });
   await h.settle();
-  expect(h.api.statuses.at(-1)).toBe("Connected through Edge 150 · 1234 followers · 1 unread DM");
+  expect(h.api.statuses.at(-1)).toBe("Connected through Edge 150 · 1 unread DM");
   expect(sent(h)).toBe(before);
 });
 
@@ -74,7 +80,7 @@ test("started without the Helper it reads nothing, and reads as soon as it conne
   expect(h.api.statuses.at(-1)).toContain("Not connected: the prifly Helper");
   h.helper.setStatus({ state: "connected" });
   await h.settle();
-  expect(h.helper.requests()).toHaveLength(2);
+  expect(h.helper.requests()).toHaveLength(1);
   expect(h.api.statuses.at(-1)).toBe(CONNECTED);
 });
 
@@ -91,7 +97,6 @@ test("a read that fails says so, shortly, on the line", async () => {
   expect(h.api.statuses).toEqual([
     "Not connected: failed: Instagram answered 500 to PolarisDirectInboxQuery",
   ]);
-  expect(h.helper.fetches("users.info")).toEqual([]);
   await h.clock.advance(15 * MIN, h.settle);
   expect(h.api.statuses.at(-1)).toBe(CONNECTED);
 });
@@ -110,7 +115,7 @@ test("signed out: the line says so, and the next read only fetches the home page
 test("an old prifly without a status line runs all the same", async () => {
   h = await start({ old: true });
   expect(h.api.statuses).toEqual([]);
-  expect(h.helper.requests()).toHaveLength(2);
+  expect(h.helper.requests()).toHaveLength(1);
 });
 
 test("the Helper is paced once, and every call goes in the one instagram.com lane", async () => {
@@ -129,13 +134,56 @@ test("the Helper is paced once, and every call goes in the one instagram.com lan
   for (const call of others) expect(call.options["site"]).toBe("instagram.com");
 });
 
+/** The time of day the line names, as the plugin says it. */
+function clockTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString("sv-SE", { timeStyle: "short" });
+}
+
+/** A tool call whose inbox read Instagram answers with `fixture`; the cache is made stale first. */
+async function toolHit(harness: Harness, fixture: string): Promise<void> {
+  await harness.clock.advance(3 * MIN, harness.settle);
+  harness.helper.replyOnce("PolarisDirectInboxQuery", fixture);
+  await expect(harness.api.callTool("instagram_inbox", {})).rejects.toThrow(STOP);
+}
+
+test.each([
+  ["rate-limited", "rate-limited", "HTTP 429", 60],
+  ["an action block (feedback_required)", "feedback-required", "feedback_required", 15],
+])(
+  "%s on the status line's own read pauses nothing: the line says it skipped, and the tools still answer",
+  async (_name, fixture, said, waitMin) => {
+    h = await start({ before: (helper) => helper.replyOnce("PolarisDirectInboxQuery", fixture) });
+    const retryAt = h.clock.clock.now() + waitMin * MIN;
+    expect(h.instagram.state.pausedUntil).toBe(0);
+    expect(h.instagram.state.pauseReason).toBe("");
+    expect(h.instagram.problem()).toBeNull();
+    expect(h.api.statuses).toEqual([
+      `Connected through Chrome 154 · status read skipped (${said}), retrying at ${clockTime(retryAt)}`,
+    ]);
+    expect(h.clock.waiting()).toEqual([waitMin * MIN]);
+    // A tool call afterwards is answered: nothing was paused.
+    const out = await h.api.callTool("instagram_inbox", {});
+    expect(out).toContain("3 conversations");
+    expect(h.instagram.state.pausedUntil).toBe(0);
+    // The status line asks nothing before its time, then reads again and is back.
+    const asked = h.helper.fetches("PolarisDirectInboxQuery").length;
+    await h.clock.advance((waitMin - 1) * MIN, h.settle);
+    expect(h.helper.fetches("PolarisDirectInboxQuery")).toHaveLength(asked);
+    await h.clock.advance(2 * MIN, h.settle);
+    expect(h.helper.fetches("PolarisDirectInboxQuery")).toHaveLength(asked + 1);
+    expect(h.api.statuses.at(-1)).toBe(CONNECTED);
+  },
+);
+
 test.each([
   ["rate-limited", "rate-limited", "HTTP 429"],
   ["an action block (feedback_required)", "feedback-required", "feedback_required"],
 ])(
-  "%s stops everything for one hour and tells the session to stop",
+  "%s on a tool's request stops everything for one hour and tells the session to stop",
   async (_name, fixture, said) => {
-    h = await start({ before: (helper) => helper.replyOnce("PolarisDirectInboxQuery", fixture) });
+    h = await start();
+    expect(h.instagram.state.pausedUntil).toBe(0);
+    await toolHit(h, fixture);
     expect(h.instagram.state.pausedUntil).toBe(h.clock.clock.now() + 60 * MIN);
     expect(h.instagram.lastError).toContain(said);
     expect(h.instagram.lastError).toContain(STOP);
@@ -156,9 +204,8 @@ test.each([
 );
 
 test("a pause survives a restart", async () => {
-  h = await start({
-    before: (helper) => helper.replyOnce("PolarisDirectInboxQuery", "rate-limited"),
-  });
+  h = await start();
+  await toolHit(h, "rate-limited");
   const { folder } = h;
   h.stop();
   h = await start({ folder });

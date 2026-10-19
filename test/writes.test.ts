@@ -226,9 +226,9 @@ test("instagram_post uploads the bytes to rupload_igphoto, then configures that 
     `https://www.instagram.com/rupload_igphoto/fb_uploader_${uploadId}`,
   );
   expect(card?.details).toContain("https://www.instagram.com/api/v1/media/configure/");
-  expect(seen.fetchesThen).toEqual([2]);
+  expect(seen.fetchesThen).toEqual([1]);
 
-  const writes = h.helper.requests().slice(2);
+  const writes = h.helper.requests().slice(1);
   expect(writes.map((c) => c.key)).toEqual(["rupload_igphoto", "media.configure"]);
   const [up, configure] = writes;
   expect(up?.url).toBe(`https://www.instagram.com/rupload_igphoto/fb_uploader_${uploadId}`);
@@ -425,7 +425,7 @@ test("instagram_api asks before any other method, showing the request, then send
     "POST https://www.instagram.com/api/v1/web/likes/34/like/",
   );
   expect(seen.cards[0]?.details).toContain("container_module=feed_timeline");
-  expect(seen.fetchesThen).toEqual([2]);
+  expect(seen.fetchesThen).toEqual([1]);
   const [call] = h.helper.fetches("/api/v1/web/likes/34/like/");
   expect(call?.httpMethod).toBe("POST");
   expect(call?.options["retry"]).toBe("never");

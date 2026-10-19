@@ -9,12 +9,25 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** "Connected through Chrome 154 · 1234 followers · 2 unread DMs". */
-export function connectedLine(browser: string, followers: number | null, unread: number): string {
+/** "Connected through Chrome 154 · 2 unread DMs". */
+export function connectedLine(browser: string, unread: number): string {
   return [
     browser === "" ? "Connected" : `Connected through ${browser}`,
-    followers === null ? "followers unknown" : plural(followers, "follower", "followers"),
     plural(unread, "unread DM", "unread DMs"),
+  ].join(" · ");
+}
+
+/** "Connected through Chrome 154 · status read skipped (HTTP 429), retrying at 14:05": tools still work. */
+export function skippedLine(browser: string, why: string, retryAt: number): string {
+  const said = why.includes("429")
+    ? " (HTTP 429)"
+    : why.includes("feedback_required")
+      ? " (feedback_required)"
+      : "";
+  const at = new Date(retryAt).toLocaleTimeString("sv-SE", { timeStyle: "short" });
+  return [
+    browser === "" ? "Connected" : `Connected through ${browser}`,
+    `status read skipped${said}, retrying at ${at}`,
   ].join(" · ");
 }
 

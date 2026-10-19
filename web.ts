@@ -14,7 +14,7 @@ import type { Fetched } from "./helper";
 import type { Comment, Comments, Folder, Inbox, Me, Posts, Sent, ThreadPage } from "./parse";
 import { parseBody } from "./parse";
 import { parseInbox, parseSent, parseThread } from "./parse-dm";
-import { parseChildComments, parseComments, parseMe, parsePosts } from "./parse-rest";
+import { parseChildComments, parseComments, parsePosts, parseProfile } from "./parse-rest";
 
 export const ORIGIN = "https://www.instagram.com";
 export const APP_ID = "936619743392459";
@@ -42,6 +42,8 @@ export const DOC_NAMES = Object.keys(FALLBACK_DOC_IDS) as DocName[];
 export type Creds = {
   csrf: string;
   userId: string;
+  /** The signed-in user's name, as the home page showed it; "" when it did not. */
+  username: string;
   fbDtsg: string;
   lsd: string;
   /** The page's MQTT web device id; "" when the page did not show one. */
@@ -138,9 +140,16 @@ function graphql<T>(
   };
 }
 
-/** A profile with its follower, following and post counts: `GET /api/v1/users/<id>/info/`. */
-export function me(userId: string): Recipe<Me> {
-  return rest("users.info", `/api/v1/users/${encodeURIComponent(userId)}/info/`, parseMe);
+/**
+ * A profile with its follower, following and post counts, by username:
+ * `GET /api/v1/users/web_profile_info/?username=<name>` (what the web client asks for a profile page).
+ */
+export function profile(username: string): Recipe<Me> {
+  return rest(
+    "users.web_profile_info",
+    `/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`,
+    parseProfile,
+  );
 }
 
 /** One page of the user's posts: `GET /api/v1/feed/user/<id>/?count=12&max_id=`. */

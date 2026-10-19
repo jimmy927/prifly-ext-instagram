@@ -39,15 +39,17 @@ const maybeCount = z
   .transform((value) => Number(value))
   .nullish()
   .catch(undefined);
+/** `{count}` of an edge, e.g. `edge_followed_by`; the count may be missing. */
+const Edge = z.object({ count: maybeCount }).nullish().catch(undefined);
 const RestProfile = RestUser.extend({
-  follower_count: maybeCount,
-  following_count: maybeCount,
-  media_count: maybeCount,
+  edge_followed_by: Edge,
+  edge_follow: Edge,
+  edge_owner_to_timeline_media: Edge,
 });
 
-/** `GET /api/v1/users/<id>/info/`: `user`. */
-export function parseMe(body: unknown): Me | null {
-  const found = RestProfile.safeParse(dig(body, "user"));
+/** `GET /api/v1/users/web_profile_info/?username=<name>`: `data.user`. UNVERIFIED live. */
+export function parseProfile(body: unknown): Me | null {
+  const found = RestProfile.safeParse(dig(body, "data", "user"));
   if (!found.success) return null;
   const user = found.data;
   const id = user.pk || user.id;
@@ -56,9 +58,9 @@ export function parseMe(body: unknown): Me | null {
     id,
     username: user.username,
     name: user.full_name,
-    followers: user.follower_count ?? null,
-    following: user.following_count ?? null,
-    posts: user.media_count ?? null,
+    followers: user.edge_followed_by?.count ?? null,
+    following: user.edge_follow?.count ?? null,
+    posts: user.edge_owner_to_timeline_media?.count ?? null,
   };
 }
 
