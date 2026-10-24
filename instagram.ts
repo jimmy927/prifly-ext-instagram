@@ -12,6 +12,7 @@
 
 import type { ExtensionApi } from "@prifly/extension-api";
 import type { Helper } from "./helper";
+import { type HistoryLimits, readBack, type ThreadHistory } from "./history";
 import type { Comment, Me, Message, Post, ThreadRow } from "./parse";
 import { type Problem, problemOf, whyNot } from "./problem";
 import { type Read, Web } from "./session";
@@ -343,21 +344,30 @@ export class Instagram {
     return pages;
   }
 
-  /** One thread: its newest `max` messages, oldest first, reading older pages while more are needed. */
+  /**
+   * One thread read back in time, oldest first: to its first message, or `since` (epoch ms), or its
+   * newest `max` messages; see `history.ts`. Not cached. The first page failing is an error, a later
+   * one keeps what was read (`stopped: "failed"`).
+   */
+  async readHistory(id: string, limits: HistoryLimits): Promise<ThreadHistory> {
+    await this.beReady();
+    const { history, row, first } = await readBack({
+      id,
+      viewerFbid: this.viewerFbid(),
+      call: (recipe) => this.web.call(recipe),
+      limits,
+    });
+    if (first !== null) throw new Error(`The conversation could not be read: ${first}`);
+    if (row !== null) this.seen.set(id, row);
+    return history;
+  }
+
+  /** One thread: its newest `max` messages, oldest first. */
   async readThread(id: string, max: number): Promise<ThreadRead> {
     await this.beReady();
     return await this.cached(`thread:${id}:${max}`, async () => {
-      const pages = await this.paged(
-        "The conversation could not be read",
-        (cursor) => recipes.thread(id, cursor, this.viewerFbid()),
-        (page) => page.cursor,
-        (all) => new Set(all.flatMap((p) => p.messages.map((m) => m.id))).size >= max,
-      );
-      const byId = new Map(pages.flatMap((p) => p.messages).map((m) => [m.id, m]));
-      const row = pages.find((p) => p.row !== null)?.row ?? null;
-      if (row !== null) this.seen.set(id, row);
-      const messages = [...byId.values()].sort((a, b) => a.atMs - b.atMs).slice(-max);
-      return { name: row?.name ?? "", messages };
+      const { name, messages } = await this.readHistory(id, { max });
+      return { name, messages };
     });
   }
 

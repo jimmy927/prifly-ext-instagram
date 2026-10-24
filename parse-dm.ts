@@ -321,7 +321,8 @@ export function parseInbox(body: unknown, asked: Folder = "primary"): Inbox | nu
 
 /**
  * One thread: the first page (`IGDThreadDetailQuery`, `data.get_slide_thread_nullable`) or an older
- * one (`IGDMessageListOffMsysQuery`, `data.fetch__SlideThread`). Messages come back oldest first.
+ * one (`IGDMessageListOffMsysQuery`, `data.fetch__SlideThread`). Messages come back oldest first; the
+ * cursor asks for the page before them (the reply's `end_cursor`, while `has_next_page`).
  */
 export function parseThread(body: unknown, knownViewer = ""): ThreadPage | null {
   const data = dig(body, "data");
@@ -331,7 +332,9 @@ export function parseThread(body: unknown, knownViewer = ""): ThreadPage | null 
   if (!wrapped.success || !wrapped.data.as_ig_direct_thread) return null;
   const raw = wrapped.data.as_ig_direct_thread;
   const info = raw.slide_messages?.page_info;
-  const cursor = info?.has_previous_page ? info.start_cursor : "";
+  // Messages come newest first: the older ones are the NEXT page. `has_previous_page` is false on the
+  // first page and true on older ones, so it says nothing about whether there are more.
+  const cursor = info?.has_next_page ? info.end_cursor : "";
   const named = raw.thread_fbid || raw.thread_id ? raw : { ...raw, thread_fbid: wrapped.data.id };
   // An older page holds only messages: the viewer is then the one the inbox already told us of.
   const who = peopleOf(raw);

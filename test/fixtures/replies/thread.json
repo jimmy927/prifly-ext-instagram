@@ -34,7 +34,12 @@
             { "participant_fbid": "17841400000000001", "watermark_timestamp_ms": "1791710000000" }
           ],
           "slide_messages": {
-            "page_info": { "has_previous_page": true, "start_cursor": "older-cursor-1" },
+            "page_info": {
+              "has_next_page": true,
+              "end_cursor": "older-cursor-1",
+              "has_previous_page": false,
+              "start_cursor": "older-cursor-1"
+            },
             "edges": [
               {
                 "node": {

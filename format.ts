@@ -51,18 +51,37 @@ function head(message: Message): string {
   return `${message.from}${at === "" ? "" : ` (${at})`}`;
 }
 
+/** What a message holds besides who and when: its text, pictures, videos and shared item, a line each. */
+function bodyLines(message: Message, saved: Map<string, Saved>): string[] {
+  const video = message.videos > 0 ? [`[${message.videos} video, not shown]`] : [];
+  return [message.text, ...pictureLines(message, saved), ...video, ...sharedLines(message)].filter(
+    (line) => line !== "",
+  );
+}
+
 /** A readable transcript, oldest first: `Ada (2026-10-11 14:02): text`, with a line per picture. */
 export function transcript(messages: Message[], saved: Map<string, Saved> = new Map()): string {
   return messages
-    .map((message) => {
-      const video = message.videos > 0 ? [`[${message.videos} video, not shown]`] : [];
-      const lines = [
-        message.text,
-        ...pictureLines(message, saved),
-        ...video,
-        ...sharedLines(message),
-      ].filter((line) => line !== "");
-      return `${head(message)}: ${lines.join("\n")}`;
-    })
+    .map((message) => `${head(message)}: ${bodyLines(message, saved).join("\n")}`)
     .join("\n");
+}
+
+/**
+ * A whole conversation as a Markdown file, oldest first: a heading per message with its sender, date
+ * and time, then its full text and the same lines for pictures, videos and shared items that
+ * `transcript` has. `notes` go in a quote under the title.
+ */
+export function markdown(
+  title: string,
+  notes: string[],
+  messages: Message[],
+  saved: Map<string, Saved> = new Map(),
+): string {
+  const entries = messages.map((message) => {
+    const at = stamp(message.atMs);
+    const heading = `### ${message.from}${at === "" ? "" : ` · ${at}`}`;
+    return [heading, ...bodyLines(message, saved)].join("\n\n");
+  });
+  const quoted = notes.map((note) => `> ${note}`).join("\n");
+  return [`# ${title}`, ...(quoted === "" ? [] : [quoted]), ...entries].join("\n\n");
 }

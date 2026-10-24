@@ -162,7 +162,13 @@ test("inbox, pagination and older messages use their own queries", () => {
     cursor: "",
   });
   const older = new URLSearchParams(recipes.thread("t1", "older").build(CREDS).body);
-  expect(JSON.parse(older.get("variables") ?? "")).toMatchObject({ before: "older", id: "t1" });
+  expect(JSON.parse(older.get("variables") ?? "")).toMatchObject({
+    after: "older",
+    first: 20,
+    before: null,
+    last: null,
+    id: "t1",
+  });
 });
 
 test("a send names the thread, carries the text in a sensitive string and is never sent again", () => {

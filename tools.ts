@@ -4,11 +4,17 @@
  * The writing tools, each asked of the reader on a confirm card first, are in `write-tools.ts`.
  */
 
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { ExtensionTool } from "@prifly/extension-api";
-import { nameOf, short, stamp, transcript } from "./format";
+import { markdown, nameOf, safeName, short, stamp, transcript } from "./format";
+import { MOST_THREAD_PAGES, type ThreadHistory } from "./history";
 import type { Instagram } from "./instagram";
 import type { Comment, Me, Post, ThreadRow } from "./parse";
-import { readAndSave } from "./pictures";
+import { readAndSave, savePictures } from "./pictures";
+
+/** The most messages `instagram_thread` returns (25 pages of 20). */
+const MOST_THREAD_MESSAGES = 500;
 
 export function text(args: Record<string, unknown>, key: string): string {
   const value = args[key];
@@ -68,7 +74,7 @@ async function inbox(ig: Instagram, args: Record<string, unknown>): Promise<stri
 
 async function thread(ig: Instagram, args: Record<string, unknown>): Promise<string> {
   const id = text(args, "id");
-  const limit = whole(args, "limit", 1, 100, 30);
+  const limit = whole(args, "limit", 1, MOST_THREAD_MESSAGES, 30);
   const { read, saved } = await readAndSave(ig, id, limit);
   const name = nameOf(ig.row(id), read.name || id);
   const body =
@@ -78,6 +84,68 @@ async function thread(ig: Instagram, args: Record<string, unknown>): Promise<str
       ? ""
       : `\n\n${saved.size} picture${saved.size === 1 ? "" : "s"} saved; the paths are in the transcript.`;
   return `Conversation with ${name} (${id}), the last ${read.messages.length} messages, oldest first:\n${body}${note}`;
+}
+
+/** What a history's ending means, for the file's first lines and the answer. */
+function ending(history: ThreadHistory, why: string): { complete: boolean; text: string } {
+  switch (history.stopped) {
+    case "start":
+      return { complete: true, text: "Read back to the conversation's first message." };
+    case "enough":
+      return { complete: true, text: `Stopped where asked (${why}); older messages exist.` };
+    case "failed":
+      return {
+        complete: false,
+        text: `INCOMPLETE: page ${history.pages + 1} failed (${history.failure}), so older messages were not read. Run it again to retry.`,
+      };
+    case "aborted":
+      return { complete: false, text: "INCOMPLETE: cancelled before the first message." };
+    case "stuck":
+      return {
+        complete: false,
+        text: "INCOMPLETE: Instagram repeated a page, so older messages were not read.",
+      };
+    case "pages":
+      return {
+        complete: false,
+        text: `INCOMPLETE: stopped after ${MOST_THREAD_PAGES} pages; older messages exist.`,
+      };
+  }
+}
+
+async function exportThread(
+  ig: Instagram,
+  args: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<string> {
+  const id = text(args, "id");
+  const max = args["max"] === undefined ? undefined : whole(args, "max", 1, 100_000, 100_000);
+  let since: number | undefined;
+  if (args["since"] !== undefined) {
+    since = Date.parse(text(args, "since"));
+    if (Number.isNaN(since)) throw new Error("since must be a date such as 2026-01-31.");
+  }
+  const history = await ig.readHistory(id, {
+    ...(since === undefined ? {} : { since }),
+    ...(max === undefined ? {} : { max }),
+    ...(signal === undefined ? {} : { signal }),
+  });
+  const name = nameOf(ig.row(id), history.name || id);
+  const { messages } = history;
+  const why = since === undefined ? `the newest ${max} messages` : `from ${stamp(since)} on`;
+  const end = ending(history, why);
+  if (messages.length === 0) {
+    return `No messages in the conversation with ${name} (${id})${since === undefined ? "" : " since that date"}; no file written. ${end.text}`;
+  }
+  const dir = join(ig.api.folder, "threads");
+  const saved = await savePictures(ig, join(dir, safeName(id)), messages);
+  const range = `${stamp(messages[0]?.atMs ?? 0)} to ${stamp(messages.at(-1)?.atMs ?? 0)}`;
+  const notes = [`${messages.length} messages, ${range}, oldest first.`, end.text];
+  const path = join(dir, `${safeName(id)}.md`);
+  await mkdir(dir, { recursive: true });
+  const title = `Conversation with ${name} (${id})`;
+  await writeFile(path, `${markdown(title, notes, messages, saved)}\n`, { mode: 0o600 });
+  return `${end.complete ? "Exported" : "Partly exported"} ${title}: ${messages.length} messages, ${range}, oldest first, to ${path}. ${end.text}`;
 }
 
 function postLine(post: Post): string {
@@ -166,17 +234,42 @@ export function readTools(need: Need): ExtensionTool[] {
     {
       name: "instagram_thread",
       description:
-        "Reads one Instagram DM conversation by thread id (from instagram_inbox): its last messages as a transcript, oldest first, with shared posts and their captions. Pictures are saved to disk and their paths are in the transcript. Slow and paced: read only what you need.",
+        "Reads one Instagram DM conversation by thread id (from instagram_inbox): its last messages as a transcript, oldest first, with shared posts and their captions. Pictures are saved to disk and their paths are in the transcript. Reads back 20 messages per paced request (5 s apart, 90 an hour), so ask for only what you need; for a whole conversation use instagram_export.",
       inputSchema: {
         type: "object",
         properties: {
           id: { type: "string", minLength: 1, description: "The thread id from instagram_inbox." },
-          limit: LIMIT(100, 30),
+          limit: LIMIT(MOST_THREAD_MESSAGES, 30),
         },
         required: ["id"],
         additionalProperties: false,
       },
       call: (args) => thread(need(), args),
+    },
+    {
+      name: "instagram_export",
+      description:
+        "Exports one Instagram DM conversation (thread id from instagram_inbox) as a Markdown file in the extension's folder, oldest message first, each with its sender, date and time and its full text; shared posts, pictures and videos as in instagram_thread. Reads back to the first message, or to `since`, or the newest `max` messages, 20 per paced request (5 s apart, 90 an hour), so a long conversation takes minutes. Returns the file's path, the message count, the date range and whether the start was reached; if a later page fails, the file keeps what was read and the answer says so. Open the file with Read.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string", minLength: 1, description: "The thread id from instagram_inbox." },
+          since: {
+            type: "string",
+            description:
+              "Only messages from this date on, such as 2026-01-31; default the whole conversation.",
+          },
+          max: {
+            type: "integer",
+            minimum: 1,
+            maximum: 100000,
+            description: "At most this many of the newest messages; default no limit.",
+          },
+        },
+        required: ["id"],
+        additionalProperties: false,
+      },
+      call: (args, ctx) => exportThread(need(), args, ctx.signal),
     },
     {
       name: "instagram_posts",

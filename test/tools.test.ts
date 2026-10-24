@@ -17,6 +17,7 @@ test("activate registers the reading and the writing tools, with strict schemas"
   expect(tools.map((t) => t.name)).toEqual([
     "instagram_inbox",
     "instagram_thread",
+    "instagram_export",
     "instagram_posts",
     "instagram_comments",
     "instagram_followers",
@@ -32,6 +33,7 @@ test("activate registers the reading and the writing tools, with strict schemas"
   }
   const schema = (name: string) => tools.find((t) => t.name === name)?.inputSchema;
   expect(schema("instagram_thread")).toMatchObject({ required: ["id"] });
+  expect(schema("instagram_export")).toMatchObject({ required: ["id"] });
   expect(schema("instagram_comments")).toMatchObject({ required: ["mediaId"] });
   expect(schema("instagram_send")).toMatchObject({ required: ["threadId", "text"] });
   expect(schema("instagram_comment_reply")).toMatchObject({

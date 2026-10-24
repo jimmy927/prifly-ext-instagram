@@ -214,8 +214,9 @@ export function inbox(
 }
 
 /**
- * A thread. No cursor: its newest messages (`IGDThreadDetailQuery`). With one: the messages before
- * it (`IGDMessageListOffMsysQuery`).
+ * A thread. No cursor: its newest messages (`IGDThreadDetailQuery`). With one (the last reply's
+ * `end_cursor`): the next 20 older ones (`IGDMessageListOffMsysQuery`, `after` / `first`; `before` /
+ * `last` would ask for newer messages).
  */
 export function thread(id: string, cursor?: string, viewerFbid = ""): Recipe<ThreadPage> {
   if (cursor === undefined) {
@@ -235,10 +236,10 @@ export function thread(id: string, cursor?: string, viewerFbid = ""): Recipe<Thr
   return graphql(
     "IGDMessageListOffMsysQuery",
     {
-      after: null,
-      before: cursor,
-      first: null,
-      last: 20,
+      after: cursor,
+      before: null,
+      first: 20,
+      last: null,
       newer_than_message_id: null,
       older_than_message_id: null,
       id,
