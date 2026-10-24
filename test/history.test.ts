@@ -12,8 +12,8 @@ afterEach(async () => {
 });
 
 // Shapes captured live on 2026-10-24 (docs/page-notes.md sections 4 and 5); every text is redacted.
-const AVA = "123979218994532";
-const VIEWER = "116708389718183";
+const AVA = "100000000000001";
+const VIEWER = "100000000000002";
 const BASE = 1_792_000_000_000;
 const MINUTE = 60_000;
 const DETAIL = "IGDThreadDetailQuery";
@@ -34,7 +34,9 @@ function edge(n: number) {
       content_type: "TEXT",
       timestamp_ms: String(BASE + n * MINUTE),
       text_body: REDACTED,
-      sender: ava ? { name: "Ava", id: AVA, igid: "6214211786" } : { name: "Jimmy", id: VIEWER },
+      sender: ava
+        ? { name: "Ava", id: AVA, igid: "100000000000003" }
+        : { name: "Jimmy", id: VIEWER },
     },
     cursor: `C${n}`,
   };
@@ -72,22 +74,26 @@ function firstBody(edges: unknown[], info: Omit<Info, "previous">) {
         id: ADA,
         as_ig_direct_thread: {
           thread_subtype: "IG_ONLY_ONE_TO_ONE",
-          viewer_id: "39946742",
+          viewer_id: "100000000000004",
           thread_title: "Ava",
           users: [
             {
               interop_messaging_user_fbid: AVA,
-              username: "equivala",
+              username: "ava_example",
               full_name: "Ava",
-              id: "6214211786",
-              pk: "6214211786",
+              id: "100000000000003",
+              pk: "100000000000003",
             },
           ],
           id: ADA,
           thread_key: AVA,
           thread_fbid: ADA,
           slide_messages: { edges, page_info: pageInfo({ ...info, previous: false }, true) },
-          viewer: { id: "39946742", interop_messaging_user_fbid: VIEWER, username: "jimmy927" },
+          viewer: {
+            id: "100000000000004",
+            interop_messaging_user_fbid: VIEWER,
+            username: "viewer_example",
+          },
           is_group: false,
           thread_id: "340282366841710301244259299618289349250",
           last_activity_timestamp_ms: String(BASE),

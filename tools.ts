@@ -132,7 +132,10 @@ async function exportThread(
   });
   const name = nameOf(ig.row(id), history.name || id);
   const { messages } = history;
-  const why = since === undefined ? `the newest ${max} messages` : `from ${stamp(since)} on`;
+  const why = [
+    ...(max === undefined ? [] : [`the newest ${max} messages`]),
+    ...(since === undefined ? [] : [`from ${stamp(since)} on`]),
+  ].join(" and ");
   const end = ending(history, why);
   if (messages.length === 0) {
     return `No messages in the conversation with ${name} (${id})${since === undefined ? "" : " since that date"}; no file written. ${end.text}`;
