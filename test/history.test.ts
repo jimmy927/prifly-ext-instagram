@@ -213,6 +213,52 @@ test("instagram_thread with limit 200 returns 200 messages when the thread has t
   );
 });
 
+test("a reaction on an older page's message names its reactor from the first page's users", async () => {
+  const reacted = (n: number) => {
+    const node = edge(n).node;
+    const reactions = [
+      { reaction: "❤", sender_fbid: AVA },
+      { reaction: "👍", sender_fbid: VIEWER },
+    ];
+    return { ...edge(n), node: { ...node, reactions } };
+  };
+  h = await start({
+    before: (helper) => {
+      helper.reply(DETAIL, ok(firstBody(range(30, 11), { end: "END1", next: true })));
+      helper.replyOnce(
+        OLDER,
+        ok(olderBody([reacted(10), ...range(9, 1)], { end: "END2", next: false })),
+      );
+    },
+  });
+  const out = await h.api.callTool("instagram_thread", { id: ADA, limit: 30 });
+  expect(out).toContain("· ❤ ava_example, 👍 viewer_example");
+  expect(out).not.toContain("Unknown");
+  const read = await h.instagram.readThread(ADA, 30);
+  const found = read.messages.find((m) => m.id === "mid.10")?.reactions;
+  expect(found?.map((r) => [r.emoji, r.from])).toEqual([
+    ["❤", "ava_example"],
+    ["👍", "viewer_example"],
+  ]);
+});
+
+test("parseThread names an older page's reactors from the people it is given", () => {
+  const first = parseThread(firstBody([edge(2)], { end: "END1", next: true }));
+  const node = { ...edge(1).node, reactions: [{ reaction: "❤", sender_fbid: AVA }] };
+  const older = olderBody([{ ...edge(1), node }], { end: "END2", next: false });
+  expect(parseThread(older, VIEWER)?.messages[0]?.reactions[0]?.from).toBe("Unknown");
+  const named = parseThread(older, VIEWER, first?.people);
+  expect(named?.messages[0]?.reactions[0]?.from).toBe("ava_example");
+  // A page that names the person itself wins over what was carried.
+  const carried = { [AVA]: { username: "stale", full_name: "Stale" } };
+  const firstPage = parseThread(
+    firstBody([{ ...edge(1), node }], { end: "E", next: false }),
+    "",
+    carried,
+  );
+  expect(firstPage?.messages[0]?.reactions[0]?.from).toBe("ava_example");
+});
+
 function failOlder(helper: FakeHelper) {
   helper.replyOnce(OLDER, {
     status: 500,

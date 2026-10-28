@@ -11,7 +11,17 @@
 
 import type { HelperFetchRequest } from "@prifly/extension-api";
 import type { Fetched } from "./helper";
-import type { Comment, Comments, Folder, Inbox, Me, Posts, Sent, ThreadPage } from "./parse";
+import type {
+  Comment,
+  Comments,
+  Folder,
+  Inbox,
+  Me,
+  Person,
+  Posts,
+  Sent,
+  ThreadPage,
+} from "./parse";
 import { parseBody } from "./parse";
 import { parseInbox, parseSent, parseThread } from "./parse-dm";
 import { parseChildComments, parseComments, parsePosts, parseProfile } from "./parse-rest";
@@ -218,7 +228,12 @@ export function inbox(
  * `end_cursor`): the next 20 older ones (`IGDMessageListOffMsysQuery`, `after` / `first`; `before` /
  * `last` would ask for newer messages).
  */
-export function thread(id: string, cursor?: string, viewerFbid = ""): Recipe<ThreadPage> {
+export function thread(
+  id: string,
+  cursor?: string,
+  viewerFbid = "",
+  people?: Record<string, Person>,
+): Recipe<ThreadPage> {
   if (cursor === undefined) {
     return graphql(
       "IGDThreadDetailQuery",
@@ -229,7 +244,7 @@ export function thread(id: string, cursor?: string, viewerFbid = ""): Recipe<Thr
         __relay_internal__pv__IGDInitialMessagePageCountrelayprovider: 20,
         __relay_internal__pv__PolarisAIGMAccountLabelEnabledrelayprovider: false,
       },
-      (body) => parseThread(body, viewerFbid),
+      (body) => parseThread(body, viewerFbid, people),
       "safe",
     );
   }
@@ -245,7 +260,7 @@ export function thread(id: string, cursor?: string, viewerFbid = ""): Recipe<Thr
       id,
       __relay_internal__pv__IGDInitialMessagePageCountrelayprovider: 20,
     },
-    (body) => parseThread(body, viewerFbid),
+    (body) => parseThread(body, viewerFbid, people),
     "safe",
   );
 }

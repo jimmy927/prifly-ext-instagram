@@ -87,7 +87,15 @@ export type ThreadRow = {
   viewerFbid: string;
 };
 export type Inbox = { rows: ThreadRow[]; cursor: string | null; viewerFbid: string };
-export type ThreadPage = { row: ThreadRow | null; messages: Message[]; cursor: string | null };
+/** What a reaction needs to name its reactor. */
+export type Person = { username: string; full_name: string };
+/** `people` (by messaging fbid): the page's own users and viewer; older pages carry none of their own. */
+export type ThreadPage = {
+  row: ThreadRow | null;
+  messages: Message[];
+  cursor: string | null;
+  people: Record<string, Person>;
+};
 export type Sent = { messageId: string; atMs: number };
 export type Me = {
   id: string;

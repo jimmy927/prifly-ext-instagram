@@ -15,6 +15,7 @@ import {
   type LastKind,
   type Message,
   maybe,
+  type Person,
   type Reaction,
   type Sent,
   type Shared,
@@ -183,7 +184,7 @@ function picturesOf(content: RawContent): string[] {
     .concat(content.videos.map(preview).filter((u) => u !== ""));
 }
 
-type Who = { viewerFbid: string; people: Map<string, RawUser> };
+type Who = { viewerFbid: string; people: Map<string, Person> };
 
 function nameOf(sender: RawMessageT["sender"], fbid: string, who: Who): string {
   const person = who.people.get(fbid);
@@ -347,7 +348,11 @@ export function parseInbox(body: unknown, asked: Folder = "primary"): Inbox | nu
  * one (`IGDMessageListOffMsysQuery`, `data.fetch__SlideThread`). Messages come back oldest first; the
  * cursor asks for the page before them (the reply's `end_cursor`, while `has_next_page`).
  */
-export function parseThread(body: unknown, knownViewer = ""): ThreadPage | null {
+export function parseThread(
+  body: unknown,
+  knownViewer = "",
+  knownPeople: Record<string, Person> = {},
+): ThreadPage | null {
   const data = dig(body, "data");
   const wrapped = Wrapped.safeParse(
     dig(data, "get_slide_thread_nullable") ?? dig(data, "fetch__SlideThread"),
@@ -359,14 +364,19 @@ export function parseThread(body: unknown, knownViewer = ""): ThreadPage | null 
   // first page and true on older ones, so it says nothing about whether there are more.
   const cursor = info?.has_next_page ? info.end_cursor : "";
   const named = raw.thread_fbid || raw.thread_id ? raw : { ...raw, thread_fbid: wrapped.data.id };
-  // An older page holds only messages: the viewer is then the one the inbox already told us of.
+  // An older page holds only messages: the viewer is then the one the inbox already told us of, and
+  // the people those the first page named (its own win).
   const who = peopleOf(raw);
-  const known = who.viewerFbid === "" ? { ...who, viewerFbid: knownViewer } : who;
+  const people = new Map([...Object.entries(knownPeople), ...who.people]);
+  const known = { viewerFbid: who.viewerFbid === "" ? knownViewer : who.viewerFbid, people };
   const bare = raw.users.length === 0 && raw.thread_title === "";
   return {
     row: bare ? null : rowOf(named, "primary"),
     messages: messagesOf(raw, known),
     cursor: cursor === "" ? null : cursor,
+    people: Object.fromEntries(
+      [...people].map(([fbid, p]) => [fbid, { username: p.username, full_name: p.full_name }]),
+    ),
   };
 }
 

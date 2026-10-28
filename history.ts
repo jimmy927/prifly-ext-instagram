@@ -4,7 +4,7 @@
  * Helper's pace (5 s apart, 90 an hour): this module adds no pace and bypasses none.
  */
 
-import type { Message, ThreadPage, ThreadRow } from "./parse";
+import type { Message, Person, ThreadPage, ThreadRow } from "./parse";
 import type { Read } from "./session";
 import type { Recipe } from "./web";
 import * as recipes from "./web";
@@ -72,11 +72,12 @@ export async function readBack(
   const asked = new Set<string>();
   let row: ThreadRow | null = null;
   let cursor: string | undefined;
+  let people: Record<string, Person> = {};
   let pages = 0;
   let stopped: ThreadHistory["stopped"] = "pages";
   let failure = "";
   while (pages < MOST_THREAD_PAGES) {
-    const read = await ask.call(recipes.thread(ask.id, cursor, ask.viewerFbid));
+    const read = await ask.call(recipes.thread(ask.id, cursor, ask.viewerFbid, people));
     if (!read.ok && pages === 0) {
       const none: ThreadHistory = { name: "", messages: [], stopped: "failed", failure: "", pages };
       return { history: none, row: null, first: read.message };
@@ -88,6 +89,7 @@ export async function readBack(
     }
     pages++;
     row ??= read.value.row;
+    people = { ...people, ...read.value.people };
     for (const message of read.value.messages) byId.set(message.id, message);
     const next = read.value.cursor;
     stopped = whyStop(next, asked, [...byId.values()], ask.limits);
