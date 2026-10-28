@@ -43,6 +43,46 @@
             "edges": [
               {
                 "node": {
+                  "message_id": "mid.ada.5",
+                  "sender_fbid": "17841400000000002",
+                  "timestamp_ms": "1791722000000",
+                  "content": {
+                    "__typename": "SlideMessageMultiMediaContent",
+                    "ordered_photo_video_attachments": [
+                      {
+                        "attachment_cdn_url": "https://scontent.cdninstagram.com/v/t51/album-1.jpg"
+                      },
+                      {
+                        "attachment_cdn_url": "https://scontent.cdninstagram.com/v/t51/album-2.jpg"
+                      }
+                    ]
+                  },
+                  "reactions": [{ "reaction": "❤", "sender_fbid": "17841400000000001" }],
+                  "sender": { "name": "ada.codes", "igid": "2002" }
+                }
+              },
+              {
+                "node": {
+                  "message_id": "mid.jimmy.4",
+                  "sender_fbid": "17841400000000001",
+                  "timestamp_ms": "1791721000000",
+                  "content": {
+                    "__typename": "SlideMessageVideosContent",
+                    "videos": [
+                      {
+                        "preview_cdn_url": "https://scontent.cdninstagram.com/v/t51/clip-1-small.jpg"
+                      }
+                    ]
+                  },
+                  "reactions": [
+                    { "reaction": "❤", "sender_fbid": "17841400000000002" },
+                    { "reaction": "🔥", "sender_fbid": "17841400000000001" }
+                  ],
+                  "sender": { "name": "jimmy_dev", "igid": "1001" }
+                }
+              },
+              {
+                "node": {
                   "message_id": "mid.ada.3",
                   "sender_fbid": "17841400000000002",
                   "timestamp_ms": "1791720000000",
@@ -73,6 +113,8 @@
                     "__typename": "SlideMessageText",
                     "text_body": "Sure, send me a screenshot"
                   },
+                  "reactions": [],
+                  "msg_reactions": [{ "sender_fbid": "17841400000000002", "sender_igid": "2002" }],
                   "sender": { "name": "jimmy_dev", "igid": "1001" }
                 }
               },
@@ -90,6 +132,7 @@
                       }
                     ]
                   },
+                  "reactions": [{ "reaction": "👍", "sender_fbid": "17841400000000001" }],
                   "sender": { "name": "ada.codes", "igid": "2002" }
                 }
               },
@@ -103,6 +146,8 @@
                     "__typename": "SlideMessageText",
                     "text_body": "Hi! The booking page is broken on mobile."
                   },
+                  "reactions": [{ "reaction": "❤", "sender_fbid": "17841400000000001" }],
+                  "msg_reactions": [{ "sender_fbid": "17841400000000001", "sender_igid": "1001" }],
                   "sender": { "name": "ada.codes", "igid": "2002" }
                 }
               },

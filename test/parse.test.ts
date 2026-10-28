@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { markdown, stamp } from "../format";
 import { dig, parseBody } from "../parse";
 import { mediaIdOfCode, parseInbox, parseSent, parseThread } from "../parse-dm";
 import { parseChildComments, parseComments, parsePosts, parseProfile } from "../parse-rest";
@@ -51,6 +52,8 @@ test("a thread's messages come back oldest first; admin lines and junk are dropp
     "mid.ada.1b",
     "mid.jimmy.2",
     "mid.ada.3",
+    "mid.jimmy.4",
+    "mid.ada.5",
   ]);
   expect(page?.cursor).toBe("older-cursor-1");
   expect(page?.row?.id).toBe(ADA);
@@ -67,6 +70,62 @@ test("a thread's messages come back oldest first; admin lines and junk are dropp
     caption: "Booking page v2 preview",
     image: "https://scontent.cdninstagram.com/v/t51/shared-preview.jpg",
   });
+});
+
+test("reactions are read on text, picture, video and multi-photo messages, named and marked", () => {
+  const page = parseThread(body("thread"));
+  const reactions = (id: string) => page?.messages.find((m) => m.id === id)?.reactions;
+  expect(reactions("mid.ada.1a")).toEqual([{ emoji: "❤", from: "jimmy_dev", mine: true }]);
+  expect(reactions("mid.ada.1b")).toEqual([{ emoji: "👍", from: "jimmy_dev", mine: true }]);
+  expect(reactions("mid.jimmy.4")).toEqual([
+    { emoji: "❤", from: "ada.codes", mine: false },
+    { emoji: "🔥", from: "jimmy_dev", mine: true },
+  ]);
+  expect(reactions("mid.ada.5")).toEqual([{ emoji: "❤", from: "jimmy_dev", mine: true }]);
+  // Unreacted messages carry an empty list.
+  expect(reactions("mid.ada.3")).toEqual([]);
+  // The admin log stays dropped: no "Ada liked a message" message.
+  expect(page?.messages.some((m) => m.id === "mid.admin.1")).toBe(false);
+});
+
+test("empty reactions but a msg_reactions entry gives a reaction without an emoji", () => {
+  const page = parseThread(body("thread"));
+  expect(page?.messages.find((m) => m.id === "mid.jimmy.2")?.reactions).toEqual([
+    { emoji: "", from: "ada.codes", mine: false },
+  ]);
+});
+
+test("a reacted last message marks the thread's snippet", () => {
+  expect(parseThread(body("thread"))?.row?.snippet).toBe("[picture] · ❤");
+  const reacted = structuredClone(loadReply("thread").body) as {
+    data: { get_slide_thread_nullable: { as_ig_direct_thread: { slide_messages: unknown } } };
+  };
+  const thread = reacted.data.get_slide_thread_nullable.as_ig_direct_thread;
+  thread.slide_messages = {
+    edges: [
+      {
+        node: {
+          message_id: "m",
+          sender_fbid: "17841400000000002",
+          timestamp_ms: "1791720000000",
+          text_body: "Hello",
+          msg_reactions: [{ sender_fbid: "17841400000000001" }],
+        },
+      },
+    ],
+  };
+  expect(parseThread(reacted)?.row?.snippet).toBe("Hello · reacted");
+});
+
+test("the Markdown export puts reactions on their own line under the heading", () => {
+  const messages = parseThread(body("thread"))?.messages ?? [];
+  const file = markdown("Chat", [], messages);
+  const at = (id: string) => stamp(messages.find((m) => m.id === id)?.atMs ?? 0);
+  expect(file).toContain(`### jimmy_dev · ${at("mid.jimmy.4")}\n\n· ❤ ada.codes, 🔥 jimmy_dev\n\n`);
+  expect(file).toContain(`### ada.codes · ${at("mid.ada.1a")}\n\n· ❤ jimmy_dev\n\nHi! The booking`);
+  expect(file).toContain(`### jimmy_dev · ${at("mid.jimmy.2")}\n\n· reacted: ada.codes\n\n`);
+  // An unreacted message is exactly as before: heading, then its body.
+  expect(file).toContain(`### ada.codes · ${at("mid.ada.3")}\n\nCan you look at the booking page?`);
 });
 
 test("an older page holds only messages: the viewer is taken from the inbox, the row stays unknown", () => {

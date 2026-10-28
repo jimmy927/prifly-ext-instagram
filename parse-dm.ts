@@ -15,6 +15,7 @@ import {
   type LastKind,
   type Message,
   maybe,
+  type Reaction,
   type Sent,
   type Shared,
   type SharedKind,
@@ -76,6 +77,9 @@ const RawMessage = z.object({
   text_body: str,
   content: maybe(Content),
   sender: maybe(z.object({ name: str, igid: str, user_dict: maybe(User) })),
+  reactions: tolerantList(z.object({ reaction: str, sender_fbid: str })),
+  // The same reactions without the emoji: the fallback when `reactions` is empty.
+  msg_reactions: tolerantList(z.object({ sender_fbid: str })),
 });
 type RawMessageT = z.infer<typeof RawMessage>;
 
@@ -193,6 +197,18 @@ function nameOf(sender: RawMessageT["sender"], fbid: string, who: Who): string {
   );
 }
 
+function reactionsOf(raw: RawMessageT, who: Who): Reaction[] {
+  const found =
+    raw.reactions.length > 0
+      ? raw.reactions
+      : raw.msg_reactions.map((r) => ({ reaction: "", sender_fbid: r.sender_fbid }));
+  return found.map((r) => ({
+    emoji: r.reaction,
+    from: nameOf(undefined, r.sender_fbid, who),
+    mine: who.viewerFbid !== "" && r.sender_fbid === who.viewerFbid,
+  }));
+}
+
 function messageOf(raw: RawMessageT | null | undefined, who: Who): Message | null {
   if (raw === null || raw === undefined) return null;
   const content = raw.content ?? undefined;
@@ -215,6 +231,7 @@ function messageOf(raw: RawMessageT | null | undefined, who: Who): Message | nul
     pictures,
     videos,
     shared,
+    reactions: reactionsOf(raw, who),
   };
 }
 
@@ -234,6 +251,12 @@ function messagesOf(thread: RawThreadT, who: Who): Message[] {
 
 function snippetOf(last: Message | undefined): string {
   if (last === undefined) return "";
+  const first = last.reactions[0];
+  if (first === undefined) return bareSnippetOf(last);
+  return `${bareSnippetOf(last)} · ${first.emoji === "" ? "reacted" : first.emoji}`;
+}
+
+function bareSnippetOf(last: Message): string {
   if (last.text !== "") return last.text;
   if (last.shared !== null) return `[shared ${last.shared.kind}]`;
   if (last.pictures.length > 0) return "[picture]";

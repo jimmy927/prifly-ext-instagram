@@ -51,6 +51,18 @@ function head(message: Message): string {
   return `${message.from}${at === "" ? "" : ` (${at})`}`;
 }
 
+/** " · ❤ Ava" or " · ❤ Ava, 👍 Jimmy"; " · reacted: Ava" for reactions without an emoji; "" for none. */
+function reactionLine(message: Message): string {
+  if (message.reactions.length === 0) return "";
+  const withEmoji = message.reactions.filter((r) => r.emoji !== "");
+  const bare = message.reactions.filter((r) => r.emoji === "");
+  const parts = [
+    ...(withEmoji.length > 0 ? [withEmoji.map((r) => `${r.emoji} ${r.from}`).join(", ")] : []),
+    ...(bare.length > 0 ? [`reacted: ${bare.map((r) => r.from).join(", ")}`] : []),
+  ];
+  return ` · ${parts.join(" · ")}`;
+}
+
 /** What a message holds besides who and when: its text, pictures, videos and shared item, a line each. */
 function bodyLines(message: Message, saved: Map<string, Saved>): string[] {
   const video = message.videos > 0 ? [`[${message.videos} video, not shown]`] : [];
@@ -62,7 +74,10 @@ function bodyLines(message: Message, saved: Map<string, Saved>): string[] {
 /** A readable transcript, oldest first: `Ada (2026-10-11 14:02): text`, with a line per picture. */
 export function transcript(messages: Message[], saved: Map<string, Saved> = new Map()): string {
   return messages
-    .map((message) => `${head(message)}: ${bodyLines(message, saved).join("\n")}`)
+    .map(
+      (message) =>
+        `${head(message)}: ${bodyLines(message, saved).join("\n")}${reactionLine(message)}`,
+    )
     .join("\n");
 }
 
@@ -80,7 +95,10 @@ export function markdown(
   const entries = messages.map((message) => {
     const at = stamp(message.atMs);
     const heading = `### ${message.from}${at === "" ? "" : ` · ${at}`}`;
-    return [heading, ...bodyLines(message, saved)].join("\n\n");
+    const reactions = reactionLine(message).trim();
+    return [heading, ...(reactions === "" ? [] : [reactions]), ...bodyLines(message, saved)].join(
+      "\n\n",
+    );
   });
   const quoted = notes.map((note) => `> ${note}`).join("\n");
   return [`# ${title}`, ...(quoted === "" ? [] : [quoted]), ...entries].join("\n\n");

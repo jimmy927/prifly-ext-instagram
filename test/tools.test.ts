@@ -139,7 +139,7 @@ test("instagram_thread reads one DM: oldest first, shared post and pictures, wit
   h = await start();
   const out = await h.api.callTool("instagram_thread", { id: ADA });
   expect(out).toContain(
-    `Conversation with @ada.codes (${ADA}), the last 6 messages, oldest first:`,
+    `Conversation with @ada.codes (${ADA}), the last 8 messages, oldest first:`,
   );
   expect(out.indexOf("Earlier note about the invoice.")).toBeLessThan(
     out.indexOf("Can you look at the booking page?"),
@@ -149,7 +149,20 @@ test("instagram_thread reads one DM: oldest first, shared post and pictures, wit
   );
   expect(out).toContain("[caption: Booking page v2 preview]");
   expect(out).toContain(`[picture: ${h.folder}/threads/${ADA}/1.png]`);
-  expect(out).toContain("1 picture saved; the paths are in the transcript.");
+  expect(out).toContain("4 pictures saved; the paths are in the transcript.");
+});
+
+test("instagram_thread shows who reacted to a message, with the emoji, on any kind of message", async () => {
+  h = await start();
+  const lines = (await h.api.callTool("instagram_thread", { id: ADA })).split("\n");
+  const line = (needle: string) => lines.find((l) => l.includes(needle));
+  expect(line("Hi! The booking page")).toEndWith("broken on mobile. · ❤ jimmy_dev");
+  expect(line("1.png")).toEndWith(" · 👍 jimmy_dev");
+  expect(line("Sure, send me")).toEndWith("screenshot · reacted: ada.codes");
+  expect(line("[1 video, not shown]")).toEndWith(" · ❤ ada.codes, 🔥 jimmy_dev");
+  expect(line("4.png")).toEndWith(" · ❤ jimmy_dev");
+  expect(line("Can you look")).toEndWith("(2026-10-11 12:00): Can you look at the booking page?");
+  expect(line("Earlier note")).not.toContain("·");
 });
 
 test("limit asks for fewer messages and then needs no older page", async () => {

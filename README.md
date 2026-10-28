@@ -6,7 +6,7 @@ kitten picture with a caption", and it answers through these tools:
 | Tool | What it does | Asks you first |
 |---|---|---|
 | `instagram_inbox` | Your DMs: thread id, name, unread, last message | no |
-| `instagram_thread` | One conversation as a transcript; pictures saved to disk | no |
+| `instagram_thread` | One conversation as a transcript; pictures saved to disk; reactions shown on the message as " · ❤ Name" | no |
 | `instagram_export` | A whole conversation back to its first message (or a `since` date, or the newest `max`) as a Markdown file | no |
 | `instagram_posts` | Your own newest posts | no |
 | `instagram_comments` | A post's comments, with replies | no |

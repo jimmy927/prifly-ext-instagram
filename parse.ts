@@ -56,6 +56,8 @@ export type Shared = {
   caption: string;
   image: string;
 };
+/** One person's reaction to a message; `emoji` is "" when Instagram named only who reacted. */
+export type Reaction = { emoji: string; from: string; mine: boolean };
 export type Message = {
   id: string;
   from: string;
@@ -65,6 +67,7 @@ export type Message = {
   pictures: string[];
   videos: number;
   shared: Shared | null;
+  reactions: Reaction[];
 };
 export type Folder = "primary" | "requests";
 export type ThreadRow = {
