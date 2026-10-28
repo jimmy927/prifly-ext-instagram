@@ -42,6 +42,10 @@ export type FakeApi = {
   confirms: ConfirmSpec[];
   /** What the next cards answer: true is Confirm, false is Cancel. */
   answer: { confirm: boolean };
+  /** Every editable card asked (`confirmEdit`), in order. */
+  edits: (ConfirmSpec & { content: string })[];
+  /** What the next editable cards answer: the text as the reader left it, null for Cancel; unset, the text unedited. */
+  edited: { text: string | null | undefined };
   /** Every status line said, in order. */
   statuses: string[];
 };
@@ -55,6 +59,8 @@ export function fakeApi(
     helper?: ExtensionHelperApi;
     /** No `confirm` and no `status`, as on a prifly older than extension-api 0.6. */
     old?: boolean;
+    /** A prifly with "confirm-edit": `confirmEdit` and the feature, answering `edited`. */
+    editable?: boolean;
   } = {},
 ): FakeApi {
   let tools: ExtensionTool[] = [];
@@ -66,11 +72,21 @@ export function fakeApi(
     prompts: [],
     confirms: [],
     answer: { confirm: true },
+    edits: [],
+    edited: { text: undefined },
     statuses: [],
   };
   const known = options.sessions ?? [];
   const api: ExtensionApi = {
-    features: ["settings", "start-session", "session-lookup", "helper", "confirm", "status"],
+    features: [
+      "settings",
+      "start-session",
+      "session-lookup",
+      "helper",
+      "confirm",
+      "status",
+      ...(options.editable === true ? ["confirm-edit"] : []),
+    ],
     ...(options.helper === undefined ? {} : { helper: options.helper }),
     ...(options.settings === undefined ? {} : { settings: options.settings }),
     tools: {
@@ -100,6 +116,14 @@ export function fakeApi(
     snooze: () => undefined,
     dialog: async () => null,
     openUrl: async () => true,
+    ...(options.editable === true
+      ? {
+          confirmEdit: async (spec: ConfirmSpec & { content: string }) => {
+            fake.edits.push(spec);
+            return fake.edited.text === undefined ? spec.content : fake.edited.text;
+          },
+        }
+      : {}),
     ...(options.old === true
       ? {}
       : {
