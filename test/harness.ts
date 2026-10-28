@@ -49,6 +49,8 @@ export type Options = {
   noHelper?: boolean;
   /** No confirm card and no status line, as on a prifly older than extension-api 0.6. */
   old?: boolean;
+  /** A prifly with "confirm-edit": the DM, reply and caption cards can be edited. */
+  editable?: boolean;
   /** What the dice give, 0 to 1 (the random bits of a DM's offline id). */
   random?: number;
   /** Runs after the fakes exist and before the plugin starts: set up replies there. */
@@ -66,6 +68,7 @@ export async function start(options: Options = {}): Promise<Harness> {
     sessions: options.sessions ?? [SESSION],
     ...(options.noHelper === true ? {} : { helper: helper.helper }),
     ...(options.old === true ? { old: true } : {}),
+    ...(options.editable === true ? { editable: true } : {}),
   });
   const stop = await extension.activateWith(api.api, clock.clock, () => options.random ?? 0.5);
   const instagram = extension.running();

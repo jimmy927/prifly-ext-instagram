@@ -19,7 +19,9 @@ kitten picture with a caption", and it answers through these tools:
 
 "Asks you first" is a confirm card over the session, showing exactly what goes out: the text, the image
 path, the recipient, thread, post or endpoint, and the request. Only Confirm sends it, once, directly.
-Cancel sends nothing and the tool answers "Not done: you cancelled".
+Cancel sends nothing and the tool answers "Not done: you cancelled". On a prifly with `confirm-edit`, the DM, comment reply
+and caption are editable text on the card: what you leave there is what goes out, and the tool's answer says you edited it.
+Emptying a DM or reply refuses it (nothing is sent).
 
 Everything happens in your own signed-in browser, through the prifly Helper (`api.helper`): the plugin
 sends the same requests instagram.com's web client sends. No Meta app, no OAuth, no official API, no

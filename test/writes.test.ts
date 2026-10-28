@@ -1,11 +1,11 @@
 /** Every write asks the reader on a card first; Cancel sends nothing; Confirm sends it once, directly. */
 
 import { afterEach, expect, test } from "bun:test";
-import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ConfirmSpec } from "@prifly/extension-api";
 import { CANCELLED } from "../write-tools";
 import { ADA, type Harness, start } from "./harness";
+import { jpeg, kitten, picture } from "./pictures";
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -17,25 +17,12 @@ const SECOND = 1000;
 const SENDS = "IGDirectTextSendMutation";
 const STOP = "Stop here and tell the reader; do not retry.";
 
-/** A JPEG's first bytes, enough for its size to be read. */
-function jpeg(width: number, height: number): Buffer {
-  const app0 = [0xff, 0xe0, 0x00, 0x10, ...new Array(14).fill(0)];
-  const sof = [0xff, 0xc0, 0x00, 0x11, 0x08, height >> 8, height & 255, width >> 8, width & 255];
-  return Buffer.from([0xff, 0xd8, ...app0, ...sof, 0x03, ...new Array(9).fill(0), 0xff, 0xd9]);
-}
-
 function png(width: number, height: number): Buffer {
   const head = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
   const size = Buffer.alloc(8);
   size.writeUInt32BE(width, 0);
   size.writeUInt32BE(height, 4);
   return Buffer.concat([head, Buffer.from("IHDR", "latin1"), size, Buffer.alloc(9)]);
-}
-
-async function picture(harness: Harness, name: string, bytes: Buffer): Promise<string> {
-  const path = join(harness.folder, name);
-  await writeFile(path, bytes);
-  return path;
 }
 
 /** Answers the card with `answer`, noting how many fetches had gone out when it was asked. */
@@ -50,10 +37,6 @@ function watchCards(
     return answer;
   };
   return seen;
-}
-
-async function kitten(harness: Harness): Promise<string> {
-  return await picture(harness, "kitten.jpg", jpeg(1080, 1350));
 }
 
 /** The summary is one plain sentence: no URL, no long numeric id, no JSON. The content has no URL or id of 8+ digits. */
