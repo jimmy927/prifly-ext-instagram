@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { join } from "node:path";
 import { loadHtml } from "./fake-helper";
 import { ADA, CREW, type Harness, start } from "./harness";
 
@@ -148,7 +149,7 @@ test("instagram_thread reads one DM: oldest first, shared post and pictures, wit
     "[shared post by jimmy_dev: https://www.instagram.com/p/CxYz123AbcD/ (media id 3400000000000009999)]",
   );
   expect(out).toContain("[caption: Booking page v2 preview]");
-  expect(out).toContain(`[picture: ${h.folder}/threads/${ADA}/1.png]`);
+  expect(out).toContain(`[picture: ${join(h.folder, "threads", ADA, "1.png")}]`);
   expect(out).toContain("4 pictures saved; the paths are in the transcript.");
 });
 

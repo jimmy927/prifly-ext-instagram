@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { stamp } from "../format";
 import { parseThread } from "../parse-dm";
 import type { FakeHelper } from "./fake-helper";
@@ -271,7 +272,7 @@ function failOlder(helper: FakeHelper) {
 test("instagram_export writes the whole thread, oldest first, with date, time and sender", async () => {
   h = await start({ before: (helper) => serve(helper, 45, 20) });
   const out = await h.api.callTool("instagram_export", { id: ADA });
-  const path = `${h.folder}/threads/${ADA}.md`;
+  const path = join(h.folder, "threads", `${ADA}.md`);
   expect(out).toContain(path);
   expect(out).toContain("45 messages");
   expect(out).toContain(`${stamp(BASE + MINUTE)} to ${stamp(BASE + 45 * MINUTE)}`);
