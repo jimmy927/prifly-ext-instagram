@@ -8,7 +8,8 @@
  */
 
 import { basename } from "node:path";
-import type { ConfirmSpec, ExtensionApi, ExtensionTool } from "@prifly/extension-api";
+import type { ExtensionTool } from "@prifly/extension-api";
+import type { CardSpec, EditableApi } from "./card";
 import { nameOf, threadUrl } from "./format";
 import { type Picture, readPicture } from "./image";
 import type { Instagram, WriteOutcome } from "./instagram";
@@ -36,8 +37,8 @@ const MAX_ANSWER = 30_000;
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 /** The reader's answer on the card; a prifly without cards gets no writes at all. */
-async function confirmed(ig: Instagram, spec: ConfirmSpec): Promise<boolean> {
-  const api = ig.api;
+async function confirmed(ig: Instagram, spec: CardSpec): Promise<boolean> {
+  const api: EditableApi = ig.api;
   if (api.confirm === undefined) {
     throw new Error(
       "Not done: this prifly cannot show a confirm card (api.confirm), so the Instagram plugin writes nothing. Update prifly.",
@@ -46,16 +47,11 @@ async function confirmed(ig: Instagram, spec: ConfirmSpec): Promise<boolean> {
   return await api.confirm(spec);
 }
 
-/** `api.confirmEdit`, advertised as "confirm-edit": not yet in the published extension-api package. */
-type EditableApi = ExtensionApi & {
-  confirmEdit?: (spec: ConfirmSpec & { content: string }) => Promise<string | null>;
-};
-
 /** What the reader confirmed on a card showing `text`: `null` on Cancel. Where prifly lets them edit it (`edit`, its `content` the text alone), the text as they left it; else the plain `confirm` card (`plain`) and `text` unchanged. */
 async function confirmedText(
   ig: Instagram,
-  plain: ConfirmSpec,
-  edit: ConfirmSpec & { content: string },
+  plain: CardSpec,
+  edit: CardSpec & { content: string },
   text: string,
 ): Promise<string | null> {
   const api: EditableApi = ig.api;
@@ -246,6 +242,7 @@ async function post(ig: Instagram, args: Record<string, unknown>): Promise<strin
   const card = {
     title: "Post a photo on Instagram",
     summary: "Publish this photo as a new post on your Instagram, for your followers to see.",
+    images: [{ mimeType: picture.type, bytes: picture.bytes, name: basename(path) }],
   };
   const answer = await confirmedText(
     ig,

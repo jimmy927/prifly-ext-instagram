@@ -3,6 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { ConfirmSpec } from "@prifly/extension-api";
+import type { CardSpec } from "../card";
 import { CANCELLED } from "../write-tools";
 import { ADA, type Harness, start } from "./harness";
 import { jpeg, kitten, picture } from "./pictures";
@@ -70,6 +71,21 @@ test("instagram_send asks first, then sends the text once, directly, never retri
     ig_thread_igid: ADA,
     text: { sensitive_string_value: "On it.\nBack soon." },
   });
+});
+
+test("the post's card shows the photo, and a text-only write's card shows none", async () => {
+  h = await start();
+  const path = await picture(h, "dot.png", png(64, 48));
+  await h.api.callTool("instagram_post", { path, caption: "A dot." });
+  const [image, ...more] = (h.api.confirms[0] as CardSpec).images ?? [];
+  expect(more).toEqual([]);
+  expect(image?.mimeType).toBe("image/png");
+  expect(image?.name).toBe("dot.png");
+  expect(Buffer.from(image?.bytes ?? []).equals(png(64, 48))).toBe(true);
+  await h.clock.advance(61 * SECOND, h.settle);
+  await h.api.callTool("instagram_send", { threadId: ADA, text: "hi" });
+  expect(h.api.confirms[1]).toBeDefined();
+  expect(h.api.confirms[1]).not.toHaveProperty("images");
 });
 
 test("Cancel on any write answers exactly 'Not done: you cancelled' and sends nothing", async () => {
