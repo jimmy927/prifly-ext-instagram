@@ -1,9 +1,10 @@
 /** On a prifly with "confirm-edit" the DM, reply and caption are edited on the card and what the reader confirmed goes out. */
 
 import { afterEach, expect, test } from "bun:test";
+import type { CardSpec } from "../card";
 import { CANCELLED } from "../write-tools";
 import { ADA, type Harness, start } from "./harness";
-import { kitten } from "./pictures";
+import { jpeg, kitten } from "./pictures";
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -59,6 +60,19 @@ test("with confirm-edit an edited reply and caption go out as left, and a captio
   expect(h.api.edits[1]?.content).toBe("A kitten.");
   expect(h.helper.fetches("media.configure")[0]?.form["caption"]).toBe("");
   expect(posted).toContain("The reader edited the caption");
+});
+
+test("with confirm-edit the post's editable card shows the photo, and a DM's shows none", async () => {
+  h = await start({ editable: true });
+  const path = await kitten(h);
+  await h.api.callTool("instagram_post", { path, caption: "A kitten." });
+  const [image] = (h.api.edits[0] as CardSpec).images ?? [];
+  expect(image?.mimeType).toBe("image/jpeg");
+  expect(image?.name).toBe("kitten.jpg");
+  expect(Buffer.from(image?.bytes ?? []).equals(jpeg(1080, 1350))).toBe(true);
+  await h.clock.advance(61 * SECOND, h.settle);
+  await h.api.callTool("instagram_send", { threadId: ADA, text: "hi" });
+  expect(h.api.edits[1]).not.toHaveProperty("images");
 });
 
 test("with confirm-edit, Cancel (null) sends nothing", async () => {
