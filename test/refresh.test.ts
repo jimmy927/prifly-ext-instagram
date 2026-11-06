@@ -29,7 +29,7 @@ function form(call: { form: Record<string, string> } | undefined): Record<string
 
 test("the tokens are read once and kept across reads", async () => {
   h = await start();
-  await h.clock.advance(15 * MIN, h.settle);
+  await h.clock.advance(15 * MIN, h.touch);
   await h.api.callTool("instagram_thread", { id: ADA });
   await h.api.callTool("instagram_posts", {});
   expect(h.helper.fetches("home")).toHaveLength(1);
@@ -93,7 +93,7 @@ test("a stale doc id reads the page again once and asks again with the new ones"
   expect(h.instagram.problem()).toBeNull();
   expect(h.api.logs.some((l) => l.event === "doc_stale")).toBe(true);
   // Healed: the new ones are kept for the next reads.
-  await h.clock.advance(15 * MIN, h.settle);
+  await h.clock.advance(15 * MIN, h.touch);
   expect(h.helper.fetches("home")).toHaveLength(2);
   expect(h.helper.fetches("PolarisDirectInboxQuery")[2]?.form["doc_id"]).toBe("27262915580099999");
 });
@@ -108,8 +108,8 @@ test("if the doc id is still stale after the refresh it says so and does not loo
   expect(h.helper.fetches("PolarisDirectInboxQuery")).toHaveLength(2);
   expect(h.instagram.lastError).toContain("doc-stale");
   expect(h.instagram.state.readAt).toBe(0);
-  // The next status read starts from the page again.
-  await h.clock.advance(15 * MIN, h.settle);
+  // The next tool call starts from the page again.
+  await h.clock.advance(15 * MIN, h.touch);
   expect(h.helper.fetches("home")).toHaveLength(3);
   expect(h.instagram.state.readAt).toBeGreaterThan(0);
 });

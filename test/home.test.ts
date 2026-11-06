@@ -206,12 +206,3 @@ test("a 429 on the home page, fetched by a tool, pauses for an hour like any oth
   expect(h.instagram.problem()?.kind).toBe("paused");
   expect(h.helper.requests()).toEqual([]);
 });
-
-test("a 429 on the home page, fetched by the status line, pauses nothing", async () => {
-  h = await start({ before: (helper) => helper.replyOnce("home", HOME_429) });
-  expect(h.instagram.state.pausedUntil).toBe(0);
-  expect(h.instagram.problem()).toBeNull();
-  expect(h.api.statuses.at(-1)).toContain("status read skipped (HTTP 429), retrying at");
-  expect(h.helper.requests()).toEqual([]);
-  expect(await h.api.callTool("instagram_inbox", {})).toContain("3 conversations");
-});

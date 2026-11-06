@@ -2,12 +2,13 @@
  * The plugin's core: what it knows of the reader's Instagram, how it reads it through the Helper, the
  * status line, and the one gate every write goes through. The state is kept in `state.json`.
  *
- * Nothing is read in the background but the status line: the first inbox page (for the unread count),
- * at most every 15 minutes, only while the Helper is connected. Threads, posts, comments and profiles
- * are read when a tool asks, and a tool's read this young is answered from the cache. A checkpoint
- * stops everything until the reader says they answered it; a 429 or `feedback_required` on a tool's
- * request pauses everything for an hour. On the status line's own read it pauses nothing: the line
- * says it skipped and tries again (an hour after a 429, else at the next interval).
+ * Nothing is read in the background: no timer, no read at activation, none when the Helper connects
+ * or reconnects. Instagram is asked only when a session calls a tool, and a tool's read under two
+ * minutes old is answered from the cache. The status line is drawn from what the tool calls already
+ * read (the unread count of the last inbox read and when it was made), plus what needs no request: the
+ * Helper not paired, a checkpoint, a pause. Before any call it says it has not asked yet. A checkpoint
+ * stops everything until the reader says they answered it; a 429 or `feedback_required` pauses
+ * everything for an hour.
  */
 
 import type { ExtensionApi } from "@prifly/extension-api";
@@ -17,26 +18,16 @@ import type { Comment, Me, Message, Post, ThreadRow } from "./parse";
 import { type Problem, problemOf, whyNot } from "./problem";
 import { type Read, Web } from "./session";
 import { type State, saveState } from "./state";
-import { connectedLine, notConnectedLine, skippedLine } from "./status";
+import { connectedLine, NOT_CHECKED, notConnectedLine } from "./status";
 import type { Recipe } from "./web";
 import * as recipes from "./web";
 
-export type Clock = { now(): number; timer(fn: () => void, ms: number): () => void };
+export type Clock = { now(): number };
 
-export const realClock: Clock = {
-  now: () => Date.now(),
-  timer: (fn, ms) => {
-    const id = setTimeout(fn, ms);
-    return () => clearTimeout(id);
-  },
-};
+export const realClock: Clock = { now: () => Date.now() };
 
 /** A read this young answers a tool without going to the browser. */
 export const CACHE_MS = 120_000;
-/** The status line's counts are read at most this often. */
-export const STATUS_EVERY_MS = 15 * 60_000;
-/** After a 429 on the status line's read, the next one waits this long. */
-export const STATUS_BACKOFF_MS = 60 * 60_000;
 /** A write (a DM, a comment, a post, an API call that changes something) goes out at most this often. */
 export const WRITE_GAP_MS = 60_000;
 const MOST_PAGES = 3;
@@ -63,22 +54,15 @@ const NEVER_SENT: readonly string[] = [
   "refused",
 ];
 
-/** What the last status read found, so the line can be said again without reading. */
-type StatusRead =
-  | { ok: true; unread: number }
-  | { ok: false; why: string }
-  | { ok: false; skipped: true; why: string; retryAt: number };
+/** What the last inbox read of a tool found, so the line can be said again without reading. */
+type StatusRead = { ok: true; unread: number; at: number } | { ok: false; why: string };
 
 export class Instagram {
   lastError = "";
   private inboxRun: Promise<string | null> | null = null;
   private inboxRunHasRequests = false;
-  private statusRun: Promise<void> | null = null;
-  /** When the status line is read next (epoch ms); null when it is due now. */
-  private statusDueAt: number | null = null;
   private lastStatus: StatusRead | null = null;
-  private cancel: (() => void) | null = null;
-  private stopped = true;
+  private watching = false;
   private readonly cache = new Map<string, { at: number; value: unknown }>();
   private readonly seen = new Map<string, ThreadRow>();
   /** Writes whose answer was lost: the same one is never sent again in this run. */
@@ -103,7 +87,7 @@ export class Instagram {
       state,
       now: () => clock.now(),
       save: () => this.save(),
-      changed: () => this.showProblem(),
+      changed: () => this.showStatus(),
     });
   }
 
@@ -140,21 +124,20 @@ export class Instagram {
   // -------------------------------------------------------------------------------------------
   // The status line.
 
-  /** Starts the status line and watches the Helper; the function it returns stops both. */
+  /** Says the line and redraws it when the Helper changes (no request); the function it returns stops that. */
   start(): () => void {
-    this.stopped = false;
-    this.helper.onStatus(() => void this.refreshStatus());
-    void this.refreshStatus();
+    this.watching = true;
+    this.helper.onStatus(() => {
+      if (this.watching) this.showStatus();
+    });
+    this.showStatus();
     return () => {
-      this.stopped = true;
-      this.cancel?.();
-      this.cancel = null;
+      this.watching = false;
     };
   }
 
-  /** Resolves when the reads that are running have ended. */
+  /** Resolves when the read that is running has ended. */
   async settled(): Promise<void> {
-    await this.statusRun;
     await this.inboxRun;
   }
 
@@ -162,69 +145,29 @@ export class Instagram {
     this.api.status?.(text);
   }
 
-  /** Says what is in the way on the status line, with no request; nothing when nothing is. */
-  private showProblem(): void {
+  /**
+   * Says the line from what is already known, with no request: what is in the way, else what the last
+   * inbox read of a tool found, else that nothing was asked yet.
+   */
+  private showStatus(): void {
     const problem = this.problem();
+    const read = this.lastStatus;
     if (problem !== null) this.setStatus(problem.status);
+    else if (read === null) this.setStatus(NOT_CHECKED);
+    else if (read.ok) {
+      this.setStatus(connectedLine(this.helper.browser(), read.unread, read.at));
+    } else this.setStatus(notConnectedLine(read.why));
   }
 
-  /** Says the line again now, and reads its counts when the last read is 15 minutes old. */
-  refreshStatus(): Promise<void> {
-    if (this.statusRun === null) {
-      this.statusRun = this.updateStatus().finally(() => {
-        this.statusRun = null;
-        this.schedule();
-      });
+  /** Keeps what an inbox read found for the line and says it. */
+  private noteRead(failed: string | null): void {
+    if (failed === null) {
+      const unread = this.state.threads.filter((r) => r.folder === "primary" && r.unread).length;
+      this.lastStatus = { ok: true, unread, at: this.now() };
+    } else if (this.problem() === null) {
+      this.lastStatus = { ok: false, why: failed };
     }
-    return this.statusRun;
-  }
-
-  /** The next status read, 15 minutes after the last one. */
-  private schedule(): void {
-    this.cancel?.();
-    this.cancel = null;
-    if (this.stopped) return;
-    // A read that was due but skipped (something in the way) waits a whole interval, never 0.
-    const due = this.statusDueAt ?? 0;
-    const delay = due > this.now() ? due - this.now() : STATUS_EVERY_MS;
-    this.cancel = this.clock.timer(() => void this.refreshStatus(), delay);
-  }
-
-  private say(read: StatusRead): void {
-    const browser = this.helper.browser();
-    if (read.ok) this.setStatus(connectedLine(browser, read.unread));
-    else if ("skipped" in read) this.setStatus(skippedLine(browser, read.why, read.retryAt));
-    else this.setStatus(notConnectedLine(read.why));
-  }
-
-  private async updateStatus(): Promise<void> {
-    const problem = this.problem();
-    // Signed out has the home page fetched again on the next read; anything else waits for a change.
-    if (problem !== null && problem.kind !== "sign-in") return this.setStatus(problem.status);
-    const young = this.statusDueAt !== null && this.now() < this.statusDueAt;
-    if (young && problem !== null) return this.setStatus(problem.status);
-    if (young && this.lastStatus !== null) return this.say(this.lastStatus);
-    if (young) return;
-    this.statusDueAt = this.now() + STATUS_EVERY_MS;
-    this.lastStatus = await this.readStatus();
-    if ("skipped" in this.lastStatus) this.statusDueAt = this.lastStatus.retryAt;
-    const after = this.problem();
-    if (after !== null) return this.setStatus(after.status);
-    this.say(this.lastStatus);
-  }
-
-  /** The unread count, from the inbox read: the only request the status line makes. */
-  private async readStatus(): Promise<StatusRead> {
-    this.web.backedOff = null;
-    const failed = await this.inboxNow(false, true);
-    const backedOff = this.web.backedOff;
-    if (backedOff !== null) {
-      const wait = backedOff === "rate-limited" ? STATUS_BACKOFF_MS : STATUS_EVERY_MS;
-      return { ok: false, skipped: true, why: failed ?? "", retryAt: this.now() + wait };
-    }
-    if (failed !== null) return { ok: false, why: failed };
-    const unread = this.state.threads.filter((r) => r.folder === "primary" && r.unread).length;
-    return { ok: true, unread };
+    this.showStatus();
   }
 
   // -------------------------------------------------------------------------------------------
@@ -234,17 +177,18 @@ export class Instagram {
    * Reads the first page of the inbox; concurrent callers share one read. Null, or why it failed.
    * A caller that wants the Requests folder waits for a running read without it, then reads again.
    */
-  private async inboxNow(withRequests: boolean, background = false): Promise<string | null> {
+  private async inboxNow(withRequests: boolean): Promise<string | null> {
     while (this.inboxRun !== null && withRequests && !this.inboxRunHasRequests) {
       await this.inboxRun;
     }
     if (this.inboxRun === null) {
       this.inboxRunHasRequests = withRequests;
-      this.inboxRun = this.readInbox(withRequests, background)
+      this.inboxRun = this.readInbox(withRequests)
         .catch((caught: unknown) => (caught instanceof Error ? caught.message : String(caught)))
         .then((failed) => {
           this.lastError = failed ?? "";
           if (failed !== null) this.api.log("read_failed", { message: failed.slice(0, 200) });
+          this.noteRead(failed);
           return failed;
         })
         .finally(() => {
@@ -254,21 +198,18 @@ export class Instagram {
     return await this.inboxRun;
   }
 
-  private async readInbox(withRequests: boolean, background: boolean): Promise<string | null> {
+  private async readInbox(withRequests: boolean): Promise<string | null> {
     if (this.web.access !== "signed-in" || !this.web.hasTokens()) {
       // A signed-out or never-read account first has the home page fetched, which also reads the tokens.
-      const probe = await this.web.probe(background);
+      const probe = await this.web.probe();
       if (!probe.ok) return `${probe.kind}: ${probe.message}`;
       if (probe.value.state !== "signed-in") return `${probe.value.state}`;
     }
-    let first = await this.web.call(recipes.inbox(), background);
+    let first = await this.web.call(recipes.inbox());
     if (!first.ok && first.kind === "server-error") {
       // Instagram refused the inbox query: the first page is read once the way the later pages are.
       this.api.log("inbox_fallback", { message: first.message.slice(0, 200) });
-      const fallback = await this.web.call(
-        recipes.inbox("", { viewerFbid: this.viewerFbid() }),
-        background,
-      );
+      const fallback = await this.web.call(recipes.inbox("", { viewerFbid: this.viewerFbid() }));
       if (fallback.ok) first = fallback;
     }
     if (!first.ok) return `${first.kind}: ${first.message}`;
@@ -508,8 +449,8 @@ export class Instagram {
   async resume(): Promise<void> {
     this.web.clearCheckpoint();
     await this.save();
-    this.statusDueAt = null;
-    await this.refreshStatus();
+    // The reader's own tool call: one inbox read shows whether the check is cleared (and says the line).
+    await this.inboxNow(false);
   }
 
   async save(): Promise<void> {

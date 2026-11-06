@@ -114,26 +114,15 @@ test("unreadOnly and limit narrow the list; bad arguments are said plainly", asy
 });
 
 test("requests are listed only with readRequests on", async () => {
-  h = await start({ settings: { readRequests: true } });
-  // The status line read only the primary inbox; a tool's read two minutes on asks the requests too.
+  h = await start({ settings: { readRequests: true }, warm: false });
+  // Activation asked nothing; the tool's own read asks the requests too.
   expect(h.helper.fetches("IGDThreadListOffMsysPaginationQuery")).toEqual([]);
-  await h.clock.advance(TWO_MINUTES_AND_A_BIT, h.settle);
   expect(await h.api.callTool("instagram_inbox", {})).toContain("direct, request |");
+  expect(h.helper.fetches("PolarisDirectInboxQuery")).toHaveLength(1);
   expect(h.helper.fetches("IGDThreadListOffMsysPaginationQuery")).toHaveLength(1);
   await h.cleanup();
   h = await start();
   expect(await h.api.callTool("instagram_inbox", {})).not.toContain("request");
-});
-
-test("a tool that wants the requests does not settle for a status read running without them", async () => {
-  h = await start({ settings: { readRequests: true } });
-  // The 15-minute status read starts (primary inbox only) and is not waited for.
-  await h.clock.advance(15 * 60 * SECOND, async () => undefined);
-  const out = await h.api.callTool("instagram_inbox", {});
-  await h.settle();
-  expect(out).toContain("direct, request |");
-  expect(h.helper.fetches("PolarisDirectInboxQuery")).toHaveLength(3);
-  expect(h.helper.fetches("IGDThreadListOffMsysPaginationQuery")).toHaveLength(1);
 });
 
 test("instagram_thread reads one DM: oldest first, shared post and pictures, with paths", async () => {

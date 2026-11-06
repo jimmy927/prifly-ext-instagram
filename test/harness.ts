@@ -36,6 +36,8 @@ export type Harness = {
   stop: () => void;
   /** Lets the reads that are running end. */
   settle: () => Promise<void>;
+  /** What a session's tool call does: the inbox read (when the cache is old); a failure is not thrown. */
+  touch: () => Promise<void>;
   cleanup: () => Promise<void>;
 };
 
@@ -53,6 +55,11 @@ export type Options = {
   editable?: boolean;
   /** What the dice give, 0 to 1 (the random bits of a DM's offline id). */
   random?: number;
+  /**
+   * Whether one tool call (the inbox read) is made right after activation, as a session's first would;
+   * most tests want the plugin warm. `false` leaves it as activation leaves it: nothing asked.
+   */
+  warm?: boolean;
   /** Runs after the fakes exist and before the plugin starts: set up replies there. */
   before?: (helper: FakeHelper) => void;
 };
@@ -75,6 +82,12 @@ export async function start(options: Options = {}): Promise<Harness> {
   if (instagram === null) throw new Error("not running");
   const settle = () => instagram.settled();
   await settle();
+  // A failed read is a result for the test to look at, not an error here.
+  const touch = async () => {
+    await instagram.list().catch(() => undefined);
+    await settle();
+  };
+  if (options.warm !== false) await touch();
   return {
     api,
     helper,
@@ -83,6 +96,7 @@ export async function start(options: Options = {}): Promise<Harness> {
     instagram,
     stop,
     settle,
+    touch,
     cleanup: async () => {
       stop();
       await rm(folder, { recursive: true, force: true });

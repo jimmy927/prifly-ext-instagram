@@ -55,7 +55,7 @@ test("when the fallback fails too the refusal is the error, with the raw answer 
     "Instagram refused PolarisDirectInboxQuery: Query Error (1675030 at get_slide_mailbox_for_iris_subscription).",
   );
   expect(h.instagram.lastError).toContain("The raw answer is in");
-  // The next status read asks the inbox query again, once more.
-  await h.clock.advance(15 * MIN, h.settle);
+  // The next tool call asks the inbox query again, once more.
+  await h.clock.advance(15 * MIN, h.touch);
   expect(h.helper.fetches(INBOX)).toHaveLength(2);
 });

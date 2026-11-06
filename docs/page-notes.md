@@ -82,7 +82,7 @@ tab.
 | The same words on a page that has `fb_dtsg` are only config strings, not a checkpoint | Look for them on a signed-in page |
 | Without the cookie the page's own JSON gives the user id: `"viewer":{…"id":"…"`, `"viewerId":"…"` or `"USER_ID":"…"` | Print them signed in |
 | The user's name is `"viewer":{…"username":"…"` in the inline JSON (`""` is fine, but then `instagram_followers` without a username says so and sends nothing; it is the `username` of `web_profile_info`) | Print it |
-| HTTP 429 on the home page is a rate limit (one hour's pause when a tool's request met it; the status line's own background read only skips and tries again); any other status of 400 or more is "answered N" | Not something to trigger |
+| HTTP 429 on the home page is a rate limit (one hour's pause); any other status of 400 or more is "answered N" | Not something to trigger |
 
 Order of the rules: checkpoint (path, or words without `fb_dtsg`), then signed out (login path or no user
 id), else signed in. A signed-in page missing `fb_dtsg` or `lsd` is an unreadable answer ("cannot read"),
@@ -202,10 +202,11 @@ Every one of these tells the session to stop and tell the reader, never to retry
   never read in bulk. Pictures are fetched with `credentials: "omit"` and no `cookies`, and come back as
   `bodyBase64` with a `content-type` header.
 - Pace: 5 s between commands, 50 % jitter, 90 commands an hour, all in the `instagram.com` lane. A cold
-  start is the home page, up to eight script bundles while doc ids are missing (usually fewer), then the
-  inbox for the status line; the status line is read again at most every 15 minutes (one
-  command, the home page only when the tokens were lost or the account is signed out). A thread read is one or two (older page), and up to ten more for
-  pictures.
+  start (the first tool call of a run) is the home page, up to eight script bundles while doc ids are
+  missing (usually fewer), then the inbox; nothing is sent until a tool asks, and the status line is
+  drawn from those reads, never from one of its own. An inbox read is one command, the home page only
+  when the tokens were lost or the account is signed out. A thread read is one or two (older page), and
+  up to ten more for pictures.
 - Every write is `retry: "never"` and goes out at most once a minute (`WRITE_GAP_MS`): when the answer is
   lost the plugin does not send it again, and refuses the same write (same target, same text) for the
   rest of the run.

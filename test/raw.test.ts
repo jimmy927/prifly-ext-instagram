@@ -59,13 +59,13 @@ test("a second failure replaces the file, and a success leaves it alone", async 
     first: 1,
   });
   h.helper.replyOnce("PolarisDirectInboxQuery", odd({ second: 2 }));
-  await h.clock.advance(15 * MIN, h.settle);
+  await h.clock.advance(15 * MIN, h.touch);
   expect(await readdir(join(h.folder, "debug"))).toEqual(["PolarisDirectInboxQuery.json"]);
   expect(JSON.parse(String((await kept(h.folder, "PolarisDirectInboxQuery"))["body"]))).toEqual({
     second: 2,
   });
   // The next read is the recorded inbox: it reads, and the file stays as it was.
-  await h.clock.advance(15 * MIN, h.settle);
+  await h.clock.advance(15 * MIN, h.touch);
   expect(h.instagram.state.readAt).toBeGreaterThan(0);
   expect(JSON.parse(String((await kept(h.folder, "PolarisDirectInboxQuery"))["body"]))).toEqual({
     second: 2,

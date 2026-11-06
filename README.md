@@ -29,8 +29,10 @@ second login. DMs are not end-to-end encrypted on Instagram (Meta removed the op
 their text is fetched, not scraped out of the page.
 
 The plugin has no screens. Its one line in Settings → Extensions says how it stands: "Connected through
-Chrome 154 · 2 unread DMs", "Connected through Chrome 154 · status read skipped (HTTP 429), retrying at 14:05"
-when Instagram pushed back on that one background read, or "Not connected: …" with the reason.
+Chrome 154 · 3 unread · checked 14:02" (what the last inbox read by a tool found, and when), "Not checked
+yet: asks Instagram only when a session uses an Instagram tool" before any call, or "Not connected: …" with
+the reason (the Helper not paired, a checkpoint, a pause, signed out, a read that failed). Drawing the line
+sends nothing to Instagram.
 
 ## Needs
 
@@ -47,13 +49,12 @@ finds or scripts a browser tab: the page's tokens and your sign-in state come fr
 `https://www.instagram.com/` (with your browser's cookies), read as HTML, plus, while a doc id is still
 unknown, up to eight of the script files that page names on Instagram's CDN (fetched without cookies).
 
-In the background it reads only for the status line: the first inbox page (for the unread count),
-at most every 15 minutes, and only while the Helper is connected. Threads, posts, comments and pictures are read when a
-tool asks, and a read under two minutes old is answered from a cache.
+It reads nothing in the background: no timer, no read when prifly starts it, none when the Helper connects
+or reconnects. With no session calling an Instagram tool, nothing at all goes to instagram.com or
+cdninstagram.com. Inbox, threads, posts, comments and pictures are read when a tool asks, and a read under
+two minutes old is answered from a cache.
 
-On HTTP 429 or `feedback_required` on a request a tool made it stops for **one hour**; on the status
-line's own background read it pauses nothing: the line says it skipped and the read is tried again (after
-60 minutes following a 429, else at the next 15-minute turn), so the tools stay usable; on a checkpoint ("confirm it's you") it
+On HTTP 429 or `feedback_required` on a request a tool made it stops for **one hour**; on a checkpoint ("confirm it's you") it
 stops **completely** until you answer the check in your browser and confirm `instagram_resume`. Both
 survive a restart, and the tools tell the session to stop and tell you, never to retry. A write whose
 answer was lost may have gone out, so it is never sent again. It never marks a thread read. Instagram's

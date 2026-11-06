@@ -1,33 +1,21 @@
 /**
- * The one line Settings → Extensions shows for this plugin (`api.status`): connected with the counts,
- * or not connected and why, in a few words.
+ * The one line Settings → Extensions shows for this plugin (`api.status`): not asked yet, connected
+ * with what the last tool read found, or not connected and why, in a few words.
  */
 
 const MOST_REASON = 120;
 
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
+/** What the line says before any tool has read Instagram. */
+export const NOT_CHECKED =
+  "Not checked yet: asks Instagram only when a session uses an Instagram tool";
 
-/** "Connected through Chrome 154 · 2 unread DMs". */
-export function connectedLine(browser: string, unread: number): string {
+/** "Connected through Chrome 154 · 3 unread · checked 14:02", from the last inbox read a tool made. */
+export function connectedLine(browser: string, unread: number, checkedAt: number): string {
+  const at = new Date(checkedAt).toLocaleTimeString("sv-SE", { timeStyle: "short" });
   return [
     browser === "" ? "Connected" : `Connected through ${browser}`,
-    plural(unread, "unread DM", "unread DMs"),
-  ].join(" · ");
-}
-
-/** "Connected through Chrome 154 · status read skipped (HTTP 429), retrying at 14:05": tools still work. */
-export function skippedLine(browser: string, why: string, retryAt: number): string {
-  const said = why.includes("429")
-    ? " (HTTP 429)"
-    : why.includes("feedback_required")
-      ? " (feedback_required)"
-      : "";
-  const at = new Date(retryAt).toLocaleTimeString("sv-SE", { timeStyle: "short" });
-  return [
-    browser === "" ? "Connected" : `Connected through ${browser}`,
-    `status read skipped${said}, retrying at ${at}`,
+    `${unread} unread`,
+    `checked ${at}`,
   ].join(" · ");
 }
 
